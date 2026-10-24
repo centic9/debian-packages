@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       gh_repo:
-        description: 'Github Repository to build, specify as simple <owner>/<repo-name>'
+        description: 'The repository to build, specify as simple <owner>/<repo-name>'
         required: true
         default: 'centic9/mtools-ppa'
       gh_ref:
