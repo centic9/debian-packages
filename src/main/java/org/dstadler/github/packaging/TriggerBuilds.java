@@ -32,13 +32,14 @@ public class TriggerBuilds {
         Pair.of("debian/debcraft", "main"),
         Pair.of("live-team/live-build", "master"),
         Pair.of("libreoffice-team/libs/lightproof", "debian/1.6-5"),
-        Pair.of("georgesk/partclone", "debian/0.3.47-1"),
-        Pair.of("georgesk/clonezilla", "debian/5.15.28-1"),
+        Pair.of("georgesk/partclone", "debian/0.3.49-1"),
+        Pair.of("georgesk/clonezilla", "debian/5.19.17-1"),
         Pair.of("python-team/packages/python-pysnmp4", "debian/trixie-backports"),
         Pair.of("centic/borgbackup", "noble_backport"),
         Pair.of("centic/debian-installer-launcher", "master"),
         Pair.of("go-team/packages/golang-github-anacrolix-dms", "master"),  // cannot be built on older releases, many missing dependencies
-        Pair.of("go-team/packages/rclone", "debian/sid")
+        Pair.of("go-team/packages/rclone", "debian/sid"),
+        Pair.of("webext-team/browserpass", "debian/3.7.2-1")
     );
 
     // add some other Codeberg repos for building
@@ -86,7 +87,6 @@ public class TriggerBuilds {
     static {
         IGNORED_BRANCHES.put("centic9/laminar-ppa", "ppa/1.1-1build1");
     }
-
 
     public static void main(String[] args) throws IOException {
         GitHub github = BaseSearch.connect();
