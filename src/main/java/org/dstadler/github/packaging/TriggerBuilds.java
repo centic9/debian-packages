@@ -29,7 +29,7 @@ public class TriggerBuilds {
 
     // add some other Salsa repos for building
     private static final List<Pair<String,String>> REPOS_TO_ADD_SALSA = List.of(
-        Pair.of("debian/debcraft", "main"),
+        Pair.of("debian/debcraft", "debian/0.9.5"),
         Pair.of("live-team/live-build", "master"),
         Pair.of("libreoffice-team/libs/lightproof", "debian/1.6-5"),
         Pair.of("georgesk/partclone", "debian/0.3.49-1"),
@@ -40,6 +40,10 @@ public class TriggerBuilds {
         Pair.of("go-team/packages/golang-github-anacrolix-dms", "master"),  // cannot be built on older releases, many missing dependencies
         Pair.of("go-team/packages/rclone", "debian/sid"),
         Pair.of("webext-team/browserpass", "debian/3.7.2-1")
+
+        // missing clang-16, newer distributions have clang-17 and newer
+        // https://salsa.debian.org/webkit-team/webkit/-/tree/webkitgtk-2.52?ref_type=heads
+        //Pair.of("webkit-team/webkit", "debian/2.50.6-1_deb12u2")
     );
 
     // add some other Codeberg repos for building
