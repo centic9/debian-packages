@@ -6,3 +6,6 @@ Future requirements which are not done in the first iteration
     with URL parameters to compare the two versions
 * Push the resulting Debian repository to a remote server (as currently done via Ansible)
 * Visualize which package is published on the remote server
+* Support for other architectures
+* Scheduled automated builds of newer versions/code
+* LLM-based to analyze build-log for failed builds and suggest necessary fixes
