@@ -4,3 +4,5 @@ Future requirements which are not done in the first iteration
   * .deb files can be compared via the tool debdiff
   * source of versions can be compared using the recorded git hash, simply provide a link to the git hosting instance 
     with URL parameters to compare the two versions
+* Push the resulting Debian repository to a remote server (as currently done via Ansible)
+* Visualize which package is published on the remote server
