@@ -49,6 +49,7 @@ The system should be able to do the following:
 * Use a simple database system, but still with enough support for datatypes and required queries
 * Use a layered approach, e.g. Database <-> RESTA API server <-> UI layer
 * Enable easy backup and restore of all data
+* Add unit-tests for core functionaltiy
 
 ## UI
 
