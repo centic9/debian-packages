@@ -1,0 +1,58 @@
+import type { FastifyInstance } from "fastify";
+import {
+  DomainError,
+  type BuildInput,
+  type DomainRepository,
+  type PackageInput
+} from "../domain/repository.js";
+
+interface IdParams {
+  id: string;
+}
+
+interface PublicationInput {
+  distribution: string;
+}
+
+function parseId(value: string, type: string): number {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new DomainError(400, `${type} id must be a positive integer`);
+  }
+  return id;
+}
+
+export function registerApiRoutes(app: FastifyInstance, repository: DomainRepository): void {
+  app.get("/api/distributions", async () => repository.listDistributions());
+  app.get("/api/settings", async () => repository.getSettings());
+
+  app.get("/api/packages", async () => repository.listPackages());
+  app.get<{ Params: IdParams }>("/api/packages/:id", async (request) => {
+    return repository.getPackage(parseId(request.params.id, "Package"));
+  });
+  app.post<{ Body: PackageInput }>("/api/packages", async (request, reply) => {
+    const result = repository.createPackage(request.body);
+    return reply.code(201).send(result);
+  });
+  app.patch<{ Params: IdParams; Body: Partial<PackageInput> }>("/api/packages/:id", async (request) => {
+    return repository.updatePackage(parseId(request.params.id, "Package"), request.body);
+  });
+  app.delete<{ Params: IdParams }>("/api/packages/:id", async (request, reply) => {
+    repository.deletePackage(parseId(request.params.id, "Package"));
+    return reply.code(204).send();
+  });
+
+  app.get("/api/builds", async () => repository.listBuilds());
+  app.get<{ Params: IdParams }>("/api/builds/:id", async (request) => {
+    return repository.getBuild(parseId(request.params.id, "Build"));
+  });
+  app.post<{ Body: BuildInput }>("/api/builds", async (request, reply) => {
+    const builds = repository.createBuilds(request.body);
+    return reply.code(202).send({ builds });
+  });
+
+  app.post<{ Body: PublicationInput }>("/api/publications", async (request, reply) => {
+    const id = repository.createPublication(request.body.distribution);
+    return reply.code(202).send({ id, status: "queued" });
+  });
+}

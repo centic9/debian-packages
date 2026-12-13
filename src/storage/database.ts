@@ -12,7 +12,10 @@ interface Migration {
   fileName: string;
 }
 
-const MIGRATIONS: Migration[] = [{ version: 1, fileName: "001_initial.sql" }];
+const MIGRATIONS: Migration[] = [
+  { version: 1, fileName: "001_initial.sql" },
+  { version: 2, fileName: "002_domain.sql" }
+];
 
 export function openDatabase(databasePath: string): DatabaseConnection {
   const connection = new DatabaseSync(databasePath);
