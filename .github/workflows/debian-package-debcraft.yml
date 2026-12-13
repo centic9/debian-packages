@@ -10,7 +10,7 @@ on:
       gh_ref:
         description: 'Which branch or tag to build'
         required: true
-        default: 'ppa/4.0.43-1'
+        default: 'ppa/4.0.48-1'
       hosting:
         type: choice
         description: 'Specify salsa if gh_repo and gh_ref point to a repository on the Debian Salsa hosting platform or codeberg for hosting on codeberg.org'
