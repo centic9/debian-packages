@@ -39,6 +39,12 @@ export interface BuildRecord {
   updatedAt: string;
 }
 
+export interface BuildWorkItem extends BuildRecord {
+  provider: SourceProvider;
+  repository: string;
+  sourceRef: string;
+}
+
 export interface BuildInput {
   packageId: number;
   distributions?: string[];
@@ -219,6 +225,28 @@ export class DomainRepository {
       throw new DomainError(404, `Build ${id} was not found`);
     }
     return toBuildRecord(row);
+  }
+
+  getBuildWorkItem(id: number): BuildWorkItem {
+    const row = this.database.prepare(
+      `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
+              b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
+              b.executor, b.status, b.remote_run_id, b.created_at, b.updated_at
+       FROM builds b JOIN packages p ON p.id = b.package_id WHERE b.id = ?`
+    ).get(id) as unknown as (BuildRow & {
+      provider: SourceProvider;
+      repository: string;
+      source_ref: string;
+    }) | undefined;
+    if (!row) {
+      throw new DomainError(404, `Build ${id} was not found`);
+    }
+    return {
+      ...toBuildRecord(row),
+      provider: row.provider,
+      repository: row.repository,
+      sourceRef: row.source_ref
+    };
   }
 
   createPublication(distribution: string): number {

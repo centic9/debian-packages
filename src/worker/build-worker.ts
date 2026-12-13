@@ -1,0 +1,208 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { AppConfig } from "../config.js";
+import { DomainRepository, type BuildWorkItem } from "../domain/repository.js";
+import { ensureStorageDirectories } from "../storage/filesystem.js";
+import {
+  LocalDebcraftExecutor,
+  type BuildExecutionResult,
+  type LocalBuildExecutor
+} from "./local-executor.js";
+import {
+  DpkgPackageMetadataReader,
+  type PackageMetadata,
+  type PackageMetadataReader
+} from "./package-metadata.js";
+
+export interface BuildWorkerOptions {
+  executor?: LocalBuildExecutor;
+  metadataReader?: PackageMetadataReader;
+  workerId?: string;
+  now?: () => Date;
+}
+
+export class BuildWorker {
+  private readonly repository: DomainRepository;
+  private readonly executor: LocalBuildExecutor;
+  private readonly metadataReader: PackageMetadataReader;
+  private readonly workerId: string;
+  private readonly now: () => Date;
+
+  constructor(
+    private readonly database: DatabaseSync,
+    private readonly config: AppConfig,
+    options: BuildWorkerOptions = {}
+  ) {
+    this.repository = new DomainRepository(database, config);
+    this.executor = options.executor ?? new LocalDebcraftExecutor(config);
+    this.metadataReader = options.metadataReader ?? new DpkgPackageMetadataReader();
+    this.workerId = options.workerId ?? `worker-${process.pid}`;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  async runOnce(): Promise<boolean> {
+    await ensureStorageDirectories(this.config);
+    this.recoverStaleBuilds();
+    const build = this.claimNextBuild();
+    if (!build) {
+      return false;
+    }
+
+    const workspace = path.join(this.config.workspacesDirectory, `${build.id}-${build.attempts}`);
+    const logPath = path.join(this.config.logsDirectory, `build-${build.id}.log`);
+    await fs.mkdir(workspace, { recursive: true });
+
+    try {
+      const result = await this.executor.execute({ build, workspace });
+      await this.completeBuild(build, result, logPath);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Build failed";
+      await this.failBuild(build.id, message, logPath);
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+    return true;
+  }
+
+  private claimNextBuild(): (BuildWorkItem & { attempts: number }) | undefined {
+    const now = this.now().toISOString();
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = this.database.prepare(
+        `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
+                b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
+                b.executor, b.status, b.remote_run_id, b.created_at, b.updated_at, b.attempts
+         FROM builds b JOIN packages p ON p.id = b.package_id
+         WHERE b.status = 'queued' ORDER BY b.created_at, b.id LIMIT 1`
+      ).get() as unknown as ClaimRow | undefined;
+      if (!row) {
+        this.database.exec("COMMIT");
+        return undefined;
+      }
+      this.database.prepare(
+        `UPDATE builds
+         SET status = 'running', attempts = attempts + 1, claimed_by = ?, claimed_at = ?,
+             started_at = ?, updated_at = ?, failure_message = NULL
+         WHERE id = ? AND status = 'queued'`
+      ).run(this.workerId, now, now, now, row.id);
+      this.database.exec("COMMIT");
+      return {
+        ...toBuildWorkItem(row),
+        attempts: row.attempts + 1,
+        status: "running"
+      };
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  private recoverStaleBuilds(): void {
+    const threshold = new Date(this.now().getTime() - this.config.workerLeaseSeconds * 1000).toISOString();
+    this.database.prepare(
+      `UPDATE builds
+       SET status = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END,
+           claimed_by = NULL, claimed_at = NULL, updated_at = ?,
+           failure_message = CASE WHEN attempts < ? THEN NULL ELSE 'Worker lease expired' END
+       WHERE status = 'running' AND claimed_at < ?`
+    ).run(this.config.maxBuildAttempts, this.now().toISOString(), this.config.maxBuildAttempts, threshold);
+  }
+
+  private async completeBuild(
+    build: BuildWorkItem & { attempts: number },
+    result: BuildExecutionResult,
+    logPath: string
+  ): Promise<void> {
+    const artifactDirectory = path.join(this.config.artifactsDirectory, `build-${build.id}`);
+    await fs.mkdir(artifactDirectory, { recursive: true });
+    const outputRows: Array<PackageMetadata & { filePath: string; sha256: string }> = [];
+    for (const sourcePath of result.packageFiles) {
+      const targetPath = path.join(artifactDirectory, path.basename(sourcePath));
+      await fs.copyFile(sourcePath, targetPath);
+      const metadata = await this.metadataReader.read(targetPath);
+      const checksum = await sha256(targetPath);
+      outputRows.push({ ...metadata, filePath: targetPath, sha256: checksum });
+    }
+
+    await fs.writeFile(logPath, result.log, "utf8");
+    const now = this.now().toISOString();
+    this.database.exec("BEGIN");
+    try {
+      const insert = this.database.prepare(
+        `INSERT INTO build_outputs
+         (build_id, package_name, version, architecture, file_path, sha256, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const output of outputRows) {
+        insert.run(build.id, output.packageName, output.version, output.architecture, output.filePath, output.sha256, now);
+      }
+      this.database.prepare(
+        `UPDATE builds
+         SET status = 'succeeded', resolved_commit = ?, completed_at = ?, updated_at = ?,
+             claimed_by = NULL, claimed_at = NULL, log_path = ?, failure_message = NULL
+         WHERE id = ?`
+      ).run(result.resolvedCommit, now, now, logPath, build.id);
+      this.database.exec("COMMIT");
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  private async failBuild(buildId: number, message: string, logPath: string): Promise<void> {
+    await fs.writeFile(logPath, message, "utf8");
+    const now = this.now().toISOString();
+    this.database.prepare(
+      `UPDATE builds SET status = 'failed', completed_at = ?, updated_at = ?, claimed_by = NULL,
+       claimed_at = NULL, log_path = ?, failure_message = ? WHERE id = ?`
+    ).run(now, now, logPath, message, buildId);
+  }
+}
+
+interface ClaimRow {
+  id: number;
+  package_id: number;
+  package_name: string;
+  provider: BuildWorkItem["provider"];
+  repository: string;
+  source_ref: string;
+  distribution_code: string;
+  architecture: string;
+  requested_ref: string;
+  resolved_commit: string | null;
+  debcraft_ref: string | null;
+  executor: string;
+  status: string;
+  remote_run_id: string | null;
+  created_at: string;
+  updated_at: string;
+  attempts: number;
+}
+
+function toBuildWorkItem(row: ClaimRow): BuildWorkItem {
+  return {
+    id: row.id,
+    packageId: row.package_id,
+    packageName: row.package_name,
+    provider: row.provider,
+    repository: row.repository,
+    sourceRef: row.source_ref,
+    distribution: row.distribution_code,
+    architecture: row.architecture,
+    requestedRef: row.requested_ref,
+    resolvedCommit: row.resolved_commit,
+    debcraftRef: row.debcraft_ref,
+    executor: row.executor,
+    status: row.status,
+    remoteRunId: row.remote_run_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+async function sha256(filePath: string): Promise<string> {
+  const crypto = await import("node:crypto");
+  const contents = await fs.readFile(filePath);
+  return crypto.createHash("sha256").update(contents).digest("hex");
+}

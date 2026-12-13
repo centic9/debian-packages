@@ -16,9 +16,16 @@ export interface AppConfig {
   databasePath: string;
   artifactsDirectory: string;
   repositoriesDirectory: string;
+  logsDirectory: string;
+  workspacesDirectory: string;
   logLevel: string;
   supportedDistributions: string[];
   remoteSyncIntervalSeconds: number;
+  workerLeaseSeconds: number;
+  maxBuildAttempts: number;
+  debcraftCommand: string | undefined;
+  debcraftRepository: string;
+  debcraftRef: string;
 }
 
 function positiveInteger(value: string | undefined, fallback: number, name: string): number {
@@ -58,12 +65,21 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     repositoriesDirectory: path.resolve(
       environment.REPOSITORIES_DIR ?? path.join(dataDirectory, "repositories")
     ),
+    logsDirectory: path.resolve(environment.LOGS_DIR ?? path.join(dataDirectory, "logs")),
+    workspacesDirectory: path.resolve(
+      environment.WORKSPACES_DIR ?? path.join(dataDirectory, "workspaces")
+    ),
     logLevel: environment.LOG_LEVEL ?? "info",
     supportedDistributions: distributions(environment.SUPPORTED_DISTRIBUTIONS),
     remoteSyncIntervalSeconds: positiveInteger(
       environment.REMOTE_SYNC_INTERVAL_SECONDS,
       60,
       "REMOTE_SYNC_INTERVAL_SECONDS"
-    )
+    ),
+    workerLeaseSeconds: positiveInteger(environment.WORKER_LEASE_SECONDS, 1800, "WORKER_LEASE_SECONDS"),
+    maxBuildAttempts: positiveInteger(environment.MAX_BUILD_ATTEMPTS, 2, "MAX_BUILD_ATTEMPTS"),
+    debcraftCommand: environment.DEBCRAFT_COMMAND?.trim() || undefined,
+    debcraftRepository: environment.DEBCRAFT_REPOSITORY ?? "https://github.com/ottok/debcraft.git",
+    debcraftRef: environment.DEBCRAFT_REF ?? "debian/0.9.5"
   };
 }

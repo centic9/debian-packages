@@ -10,6 +10,8 @@
     "build": "tsc && mkdir -p dist/storage/migrations && cp src/storage/migrations/*.sql dist/storage/migrations/",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
+    "worker": "node dist/worker.js",
+    "worker:once": "node dist/worker.js --once",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."

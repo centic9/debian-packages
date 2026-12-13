@@ -24,7 +24,8 @@ describe("openDatabase", () => {
     expect(database.connection.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
     expect(database.connection.prepare("SELECT version FROM schema_migrations").all()).toEqual([
       { version: 1 },
-      { version: 2 }
+      { version: 2 },
+      { version: 3 }
     ]);
     expect(database.connection.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all())
       .toEqual(

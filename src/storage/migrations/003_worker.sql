@@ -1,0 +1,7 @@
+ALTER TABLE builds ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE builds ADD COLUMN claimed_by TEXT;
+ALTER TABLE builds ADD COLUMN claimed_at TEXT;
+ALTER TABLE builds ADD COLUMN started_at TEXT;
+ALTER TABLE builds ADD COLUMN completed_at TEXT;
+ALTER TABLE builds ADD COLUMN log_path TEXT;
+ALTER TABLE builds ADD COLUMN failure_message TEXT;
