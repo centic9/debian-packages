@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_DISTRIBUTIONS, loadConfig } from "./config.js";
+
+describe("loadConfig", () => {
+  it("uses the supported distributions and derived storage paths by default", () => {
+    const config = loadConfig({ DATA_DIR: "/tmp/debian-package-build-system" });
+
+    expect(config.supportedDistributions).toEqual([...DEFAULT_DISTRIBUTIONS]);
+    expect(config.databasePath).toBe("/tmp/debian-package-build-system/build-system.db");
+    expect(config.artifactsDirectory).toBe("/tmp/debian-package-build-system/artifacts");
+    expect(config.repositoriesDirectory).toBe("/tmp/debian-package-build-system/repositories");
+  });
+
+  it("deduplicates configured distributions", () => {
+    const config = loadConfig({
+      DATA_DIR: "/tmp/build-system",
+      SUPPORTED_DISTRIBUTIONS: "bookworm, trixie, bookworm"
+    });
+
+    expect(config.supportedDistributions).toEqual(["bookworm", "trixie"]);
+  });
+
+  it("rejects invalid numeric settings", () => {
+    expect(() => loadConfig({ PORT: "0" })).toThrow("PORT must be a positive integer");
+  });
+});
