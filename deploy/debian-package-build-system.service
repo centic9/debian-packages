@@ -1,0 +1,19 @@
+[Unit]
+Description=Debian Package Build System API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=debian-package-build
+Group=debian-package-build
+WorkingDirectory=/opt/debian-packages
+EnvironmentFile=-/etc/debian-package-build-system.env
+ExecStart=/usr/bin/node /opt/debian-packages/dist/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

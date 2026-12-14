@@ -1,0 +1,112 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../config.js";
+import { DomainRepository, initializeDomain } from "../domain/repository.js";
+import { openDatabase } from "../storage/database.js";
+import { PublicationWorker } from "../worker/publication-worker.js";
+import { RepreproPublisher, type VersionComparator } from "./publisher.js";
+
+class LexicalComparator implements VersionComparator {
+  async compare(left: string, right: string): Promise<number> {
+    return left.localeCompare(right);
+  }
+}
+
+describe("RepreproPublisher", () => {
+  it("selects only the latest successful version for each package and architecture", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "publisher-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [oldBuild] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["bookworm"] });
+    const [newBuild] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["bookworm"] });
+    const oldFile = path.join(config.artifactsDirectory, "old.deb");
+    const newFile = path.join(config.artifactsDirectory, "new.deb");
+    await fs.mkdir(config.artifactsDirectory, { recursive: true });
+    await fs.writeFile(oldFile, "old");
+    await fs.writeFile(newFile, "new");
+    database.connection.prepare(
+      "UPDATE builds SET status = 'succeeded' WHERE id IN (?, ?)"
+    ).run(oldBuild.id, newBuild.id);
+    const insert = database.connection.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    insert.run(oldBuild.id, "example", "1.0", "amd64", oldFile, "old-sha", new Date().toISOString());
+    insert.run(newBuild.id, "example", "1.1", "amd64", newFile, "new-sha", new Date().toISOString());
+
+    const publisher = new RepreproPublisher(database.connection, config, {
+      comparator: new LexicalComparator(),
+      command: async () => ({ stdout: "", stderr: "" })
+    });
+    const result = await publisher.publishAll("bookworm", true);
+
+    expect(result[0].candidates).toEqual([
+      expect.objectContaining({ buildId: newBuild.id, version: "1.1", filePath: newFile })
+    ]);
+    expect(result[0].output).toContain("Dry run");
+
+    database.close();
+  });
+
+  it("creates the global repository layout and runs reprepro checks", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "publisher-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "codeberg",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["noble"] });
+    const filePath = path.join(config.artifactsDirectory, "example.deb");
+    await fs.mkdir(config.artifactsDirectory, { recursive: true });
+    await fs.writeFile(filePath, "package");
+    database.connection.prepare("UPDATE builds SET status = 'succeeded' WHERE id = ?").run(build.id);
+    database.connection.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(build.id, "example", "1.0", "amd64", filePath, "sha", new Date().toISOString());
+
+    const calls: string[][] = [];
+    const publisher = new RepreproPublisher(database.connection, config, {
+      comparator: new LexicalComparator(),
+      command: async (_command, args) => {
+        calls.push(args);
+        return { stdout: "ok", stderr: "" };
+      }
+    });
+    const publicationId = repository.createPublication("noble");
+    const worker = new PublicationWorker(database.connection, config, { publisher });
+    expect(await worker.runOnce()).toBe(true);
+    expect(await worker.runOnce()).toBe(false);
+
+    expect(calls).toEqual([
+      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "includedeb", "noble", filePath],
+      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "check"],
+      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "checkpool"]
+    ]);
+    expect(await fs.readFile(
+      path.join(config.repositoriesDirectory, "debian", "noble", "conf", "distributions"),
+      "utf8"
+    )).toContain("Codename: noble");
+    expect(database.connection.prepare("SELECT status FROM publishes WHERE id = ?").get(publicationId))
+      .toEqual({ status: "succeeded" });
+
+    database.close();
+  });
+});

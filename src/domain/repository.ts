@@ -227,6 +227,33 @@ export class DomainRepository {
     return toBuildRecord(row);
   }
 
+  getBuildLogPath(id: number): string | null {
+    this.getBuild(id);
+    const row = this.database.prepare("SELECT log_path FROM builds WHERE id = ?").get(id) as { log_path: string | null } | undefined;
+    return row?.log_path ?? null;
+  }
+
+  listBuildOutputs(id: number): Array<{
+    packageName: string;
+    version: string;
+    architecture: string;
+    filePath: string;
+    sha256: string;
+  }> {
+    this.getBuild(id);
+    const rows = this.database.prepare(
+      `SELECT package_name, version, architecture, file_path, sha256
+       FROM build_outputs WHERE build_id = ? ORDER BY package_name, version`
+    ).all(id) as unknown as OutputRow[];
+    return rows.map((row) => ({
+      packageName: row.package_name,
+      version: row.version,
+      architecture: row.architecture,
+      filePath: row.file_path,
+      sha256: row.sha256
+    }));
+  }
+
   getBuildWorkItem(id: number): BuildWorkItem {
     const row = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
@@ -258,6 +285,36 @@ export class DomainRepository {
        VALUES (?, ?, 'queued', ?, ?)`
     ).run(distribution, this.config.repositoriesDirectory, new Date().toISOString(), new Date().toISOString());
     return Number(result.lastInsertRowid);
+  }
+
+  updatePublication(id: number, status: "queued" | "running" | "succeeded" | "failed", output: string): void {
+    this.database.prepare(
+      "UPDATE publishes SET status = ?, output = ?, updated_at = ? WHERE id = ?"
+    ).run(status, output, new Date().toISOString(), id);
+  }
+
+  listPublications(): Array<{
+    id: number;
+    distribution: string;
+    repositoryPath: string;
+    status: string;
+    output: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }> {
+    const rows = this.database.prepare(
+      `SELECT id, distribution_code, repository_path, status, output, created_at, updated_at
+       FROM publishes ORDER BY created_at DESC`
+    ).all() as unknown as PublicationRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      distribution: row.distribution_code,
+      repositoryPath: row.repository_path,
+      status: row.status,
+      output: row.output,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   }
 
   private toPackageRecord(row: PackageRow): PackageRecord {
@@ -302,6 +359,24 @@ interface BuildRow {
   remote_run_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface PublicationRow {
+  id: number;
+  distribution_code: string;
+  repository_path: string;
+  status: string;
+  output: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface OutputRow {
+  package_name: string;
+  version: string;
+  architecture: string;
+  file_path: string;
+  sha256: string;
 }
 
 function toBuildRecord(row: BuildRow): BuildRecord {

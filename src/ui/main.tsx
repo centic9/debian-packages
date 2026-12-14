@@ -1,0 +1,121 @@
+import { useEffect, useMemo, useState } from "react";
+
+type PackageRecord = {
+  id: number; name: string; provider: string; repository: string; ref: string; enabled: boolean;
+};
+type BuildRecord = {
+  id: number; packageId: number; packageName: string; distribution: string; architecture: string;
+  requestedRef: string; resolvedCommit: string | null; executor: string; status: string; createdAt: string;
+};
+type Publication = { id: number; distribution: string; status: string; createdAt: string; output: string | null };
+type Distribution = { code: string; family: string; enabled: boolean };
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, { headers: { "content-type": "application/json" }, ...options });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { error?: string };
+    throw new Error(body.error ?? `Request failed (${response.status})`);
+  }
+  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+}
+
+export function App() {
+  const [packages, setPackages] = useState<PackageRecord[]>([]);
+  const [builds, setBuilds] = useState<BuildRecord[]>([]);
+  const [distributions, setDistributions] = useState<Distribution[]>([]);
+  const [publications, setPublications] = useState<Publication[]>([]);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const refresh = async () => {
+    try {
+      const [nextPackages, nextBuilds, nextDistributions, nextPublications] = await Promise.all([
+        request<PackageRecord[]>("api/packages"),
+        request<BuildRecord[]>("api/builds"),
+        request<Distribution[]>("api/distributions"),
+        request<Publication[]>("api/publications")
+      ]);
+      setPackages(nextPackages); setBuilds(nextBuilds);
+      setDistributions(nextDistributions.filter((item) => item.enabled));
+      setPublications(nextPublications);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load application data");
+    }
+  };
+  useEffect(() => { void refresh(); }, []);
+
+  const latest = useMemo(() => {
+    const result = new Map<string, BuildRecord>();
+    for (const build of builds) {
+      const key = `${build.packageId}:${build.distribution}`;
+      if (!result.has(key) || result.get(key)!.id < build.id) result.set(key, build);
+    }
+    return result;
+  }, [builds]);
+
+  const createPackage = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      await request("api/packages", { method: "POST", body: JSON.stringify({
+        name: data.get("name"), provider: data.get("provider"), repository: data.get("repository"), ref: data.get("ref")
+      })});
+      event.currentTarget.reset(); setMessage("Package added"); await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to add package"); }
+  };
+
+  const createBuild = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const selected = data.getAll("distribution") as string[];
+    try {
+      await request("api/builds", { method: "POST", body: JSON.stringify({
+        packageId: Number(data.get("packageId")), distributions: selected,
+        executor: data.get("executor"), architecture: data.get("architecture") || "amd64"
+      })});
+      setMessage("Build queued"); await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to queue build"); }
+  };
+
+  const publish = async (distribution: string) => {
+    try {
+      await request("api/publications", { method: "POST", body: JSON.stringify({ distribution })});
+      setMessage(`Publication queued for ${distribution}`); await refresh();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to queue publication"); }
+  };
+
+  return <div>
+    <header><h1>Debian Package Build System</h1><p className="muted">Build history, root-cause analysis, and reprepro publication.</p></header>
+    {error && <p className="error">{error}</p>}
+    {message && <p>{message}</p>}
+    <section><h2>Register package</h2><form onSubmit={createPackage} className="grid">
+      <label>Name<input name="name" required /></label>
+      <label>Provider<select name="provider" defaultValue="github"><option>github</option><option>salsa</option><option>codeberg</option><option>local</option></select></label>
+      <label>Repository<input name="repository" placeholder="owner/project" required /></label>
+      <label>Branch/tag/commit<input name="ref" defaultValue="main" required /></label>
+      <button type="submit">Add package</button>
+    </form></section>
+    <section><h2>Queue build</h2><form onSubmit={createBuild}>
+      <div className="grid">
+        <label>Package<select name="packageId" required>{packages.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Executor<select name="executor" defaultValue="local"><option value="local">Local worker</option><option value="github-actions">GitHub Actions</option></select></label>
+        <label>Architecture<input name="architecture" defaultValue="amd64" /></label>
+      </div>
+      <p>Distributions</p><div className="checks">{distributions.map((item) => <label key={item.code}><input type="checkbox" name="distribution" value={item.code} defaultChecked />{item.code}</label>)}</div>
+      <button type="submit">Queue build</button>
+    </form></section>
+    <section><h2>Packages</h2><table><thead><tr><th>Package</th><th>Source</th>{distributions.map((item) => <th key={item.code}>{item.code}</th>)}<th>Actions</th></tr></thead><tbody>
+      {packages.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><br /><span className="muted">{item.ref}</span></td><td>{item.provider}:{item.repository}</td>{distributions.map((distribution) => {
+        const build = latest.get(`${item.id}:${distribution}`);
+        return <td key={distribution}>{build ? <span className={`status ${build.status}`}>{build.status}</span> : <span className="muted">—</span>}</td>;
+      })}<td><button className="secondary" onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? "Hide history" : "Build history"}</button></td></tr>)}
+    </tbody></table></section>
+    {expanded !== null && <section><h2>Build history: {packages.find((item) => item.id === expanded)?.name}</h2><table><thead><tr><th>ID</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Commit</th><th>Log</th></tr></thead><tbody>
+      {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}><td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td><a href={`api/builds/${build.id}/log`} target="_blank" rel="noreferrer">view log</a></td></tr>)}
+    </tbody></table></section>}
+    <section><h2>Publications</h2><div className="checks">{distributions.map((item) => <button key={item.code} onClick={() => void publish(item.code)}>Publish {item.code}</button>)}</div>
+      {publications.length > 0 && <p className="muted">Latest: {publications[0].distribution} — {publications[0].status}</p>}</section>
+  </div>;
+}

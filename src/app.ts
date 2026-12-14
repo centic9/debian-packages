@@ -20,6 +20,28 @@ export function buildApp(config: AppConfig, database: DatabaseConnection): Fasti
     new LogAnalyzer(database.connection)
   );
 
+  app.get("/", async (_request, reply) => {
+    try {
+      return reply.type("text/html").send(await fs.readFile(path.resolve("dist/ui/index.html"), "utf8"));
+    } catch {
+      return reply.code(404).send({ error: "Web UI has not been built" });
+    }
+  });
+  app.get("/ui/app.js", async (_request, reply) => {
+    try {
+      return reply.type("application/javascript").send(await fs.readFile(path.resolve("dist/ui/app.js"), "utf8"));
+    } catch {
+      return reply.code(404).send({ error: "Web UI has not been built" });
+    }
+  });
+  app.get("/ui/styles.css", async (_request, reply) => {
+    try {
+      return reply.type("text/css").send(await fs.readFile(path.resolve("dist/ui/styles.css"), "utf8"));
+    } catch {
+      return reply.code(404).send({ error: "Web UI has not been built" });
+    }
+  });
+
   app.get("/health", async () => ({
     status: "ok",
     service: "debian-package-build-system",
@@ -37,3 +59,5 @@ export function buildApp(config: AppConfig, database: DatabaseConnection): Fasti
 
   return app;
 }
+import fs from "node:fs/promises";
+import path from "node:path";

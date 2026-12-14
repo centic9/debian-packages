@@ -61,6 +61,23 @@ export function registerApiRoutes(
     }
     return logAnalyzer.listForBuild(buildId);
   });
+  app.get<{ Params: IdParams }>("/api/builds/:id/log", async (request, reply) => {
+    const logPath = repository.getBuildLogPath(parseId(request.params.id, "Build"));
+    if (!logPath) {
+      throw new DomainError(404, "Build log is not available");
+    }
+    try {
+      return reply.type("text/plain").send(await fs.readFile(logPath, "utf8"));
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        throw new DomainError(404, "Build log is not available");
+      }
+      throw error;
+    }
+  });
+  app.get<{ Params: IdParams }>("/api/builds/:id/outputs", async (request) => {
+    return repository.listBuildOutputs(parseId(request.params.id, "Build"));
+  });
   app.get("/api/findings", async () => {
     if (!logAnalyzer) {
       throw new DomainError(503, "Log analyzer is not available");
@@ -83,4 +100,6 @@ export function registerApiRoutes(
     const id = repository.createPublication(request.body.distribution);
     return reply.code(202).send({ id, status: "queued" });
   });
+  app.get("/api/publications", async () => repository.listPublications());
 }
+import fs from "node:fs/promises";
