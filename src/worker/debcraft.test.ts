@@ -15,7 +15,7 @@ describe("GitDebcraftToolProvider", () => {
       await fs.mkdir(sourceDirectory, { recursive: true });
       await fs.writeFile(sourceDirectory + "/debcraft.sh", "#!/bin/bash\n");
       await fs.chmod(sourceDirectory + "/debcraft.sh", 0o755);
-      return { stdout: "", stderr: "" };
+      return { stdout: "", stderr: "", exitCode: 0 };
     };
 
     const provider = new GitDebcraftToolProvider(loadConfig({ DATA_DIR: dataDirectory }), command);

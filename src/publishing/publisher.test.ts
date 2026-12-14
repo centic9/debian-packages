@@ -47,7 +47,7 @@ describe("RepreproPublisher", () => {
 
     const publisher = new RepreproPublisher(database.connection, config, {
       comparator: new LexicalComparator(),
-      command: async () => ({ stdout: "", stderr: "" })
+      command: async () => ({ stdout: "", stderr: "", exitCode: 0 })
     });
     const result = await publisher.publishAll("bookworm", true);
 
@@ -87,7 +87,7 @@ describe("RepreproPublisher", () => {
       comparator: new LexicalComparator(),
       command: async (_command, args) => {
         calls.push(args);
-        return { stdout: "ok", stderr: "" };
+        return { stdout: "ok", stderr: "", exitCode: 0 };
       }
     });
     const publicationId = repository.createPublication("noble");
