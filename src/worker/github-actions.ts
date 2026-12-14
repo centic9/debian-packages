@@ -49,7 +49,7 @@ export class GitHubActionsClient implements RemoteBuildClient {
             source_ref: build.sourceRef,
             distribution: build.distribution,
             architecture: build.architecture,
-            debcraft_repository: this.config.debcraftRepository,
+            debcraft_repository: githubRepositoryPath(this.config.debcraftRepository),
             debcraft_ref: build.debcraftRef ?? this.config.debcraftRef
           }
         })
@@ -157,6 +157,14 @@ export class GitHubActionsClient implements RemoteBuildClient {
       "X-GitHub-Api-Version": "2022-11-28"
     };
   }
+}
+
+function githubRepositoryPath(repository: string): string {
+  const trimmed = repository.trim();
+  const match = trimmed.match(
+    /^(?:https?:\/\/github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?\/?$/i
+  );
+  return match?.[1] ?? trimmed.replace(/\.git$/, "");
 }
 
 async function findFiles(
