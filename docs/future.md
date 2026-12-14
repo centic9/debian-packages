@@ -9,3 +9,4 @@ Future requirements which are not done in the first iteration
 * Support for other architectures
 * Scheduled automated builds of newer versions/code
 * LLM-based to analyze build-log for failed builds and suggest necessary fixes
+* Analyze all build-failures at https://github.com/centic9/debian-packages/actions and add build-log analysis rules for them
