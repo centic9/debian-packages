@@ -74,6 +74,7 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
       debcraft.command,
       [
         "build",
+        "--debug",
         "--distribution",
         request.build.distribution,
         "--release-to",

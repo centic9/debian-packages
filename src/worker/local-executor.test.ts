@@ -92,6 +92,7 @@ describe("LocalDebcraftExecutor", () => {
       command: "./debcraft.sh",
       args: [
         "build",
+        "--debug",
         "--distribution",
         "bookworm",
         "--release-to",
