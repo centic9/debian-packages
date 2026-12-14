@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import { LogAnalyzer } from "./analysis/log-analyzer.js";
 import type { AppConfig } from "./config.js";
 import { registerApiRoutes } from "./api/routes.js";
 import {
@@ -15,7 +16,8 @@ export function buildApp(config: AppConfig, database: DatabaseConnection): Fasti
   registerApiRoutes(
     app,
     new DomainRepository(database.connection, config),
-    new RemoteBuildWorker(database.connection, config)
+    new RemoteBuildWorker(database.connection, config),
+    new LogAnalyzer(database.connection)
   );
 
   app.get("/health", async () => ({

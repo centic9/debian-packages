@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { LogAnalyzer } from "../analysis/log-analyzer.js";
 import type { AppConfig } from "../config.js";
 import { DomainRepository, type BuildWorkItem } from "../domain/repository.js";
 import { ensureStorageDirectories } from "../storage/filesystem.js";
@@ -220,6 +221,7 @@ export async function persistSuccessfulBuild(
     database.exec("ROLLBACK");
     throw error;
   }
+  new LogAnalyzer(database).persist(buildId, result.log, nowDate);
 }
 
 export async function persistFailedBuild(
@@ -235,4 +237,5 @@ export async function persistFailedBuild(
     `UPDATE builds SET status = 'failed', completed_at = ?, updated_at = ?, claimed_by = NULL,
      claimed_at = NULL, log_path = ?, failure_message = ? WHERE id = ?`
   ).run(now, now, logPath, message, buildId);
+  new LogAnalyzer(database).persist(buildId, message, nowDate);
 }

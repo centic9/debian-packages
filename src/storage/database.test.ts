@@ -26,7 +26,8 @@ describe("openDatabase", () => {
       { version: 1 },
       { version: 2 },
       { version: 3 },
-      { version: 4 }
+      { version: 4 },
+      { version: 5 }
     ]);
     expect(database.connection.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all())
       .toEqual(

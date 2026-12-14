@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { LogAnalyzer } from "../analysis/log-analyzer.js";
 import {
   DomainError,
   type BuildInput,
@@ -26,7 +27,8 @@ function parseId(value: string, type: string): number {
 export function registerApiRoutes(
   app: FastifyInstance,
   repository: DomainRepository,
-  remoteWorker?: RemoteBuildWorker
+  remoteWorker?: RemoteBuildWorker,
+  logAnalyzer?: LogAnalyzer
 ): void {
   app.get("/api/distributions", async () => repository.listDistributions());
   app.get("/api/settings", async () => repository.getSettings());
@@ -50,6 +52,20 @@ export function registerApiRoutes(
   app.get("/api/builds", async () => repository.listBuilds());
   app.get<{ Params: IdParams }>("/api/builds/:id", async (request) => {
     return repository.getBuild(parseId(request.params.id, "Build"));
+  });
+  app.get<{ Params: IdParams }>("/api/builds/:id/findings", async (request) => {
+    const buildId = parseId(request.params.id, "Build");
+    repository.getBuild(buildId);
+    if (!logAnalyzer) {
+      throw new DomainError(503, "Log analyzer is not available");
+    }
+    return logAnalyzer.listForBuild(buildId);
+  });
+  app.get("/api/findings", async () => {
+    if (!logAnalyzer) {
+      throw new DomainError(503, "Log analyzer is not available");
+    }
+    return logAnalyzer.listRecurring();
   });
   app.post<{ Body: BuildInput }>("/api/builds", async (request, reply) => {
     const builds = repository.createBuilds(request.body);
