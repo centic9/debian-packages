@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
 
 type PackageRecord = {
   id: number; name: string; provider: string; repository: string; ref: string; enabled: boolean;
@@ -119,3 +120,9 @@ export function App() {
       {publications.length > 0 && <p className="muted">Latest: {publications[0].distribution} — {publications[0].status}</p>}</section>
   </div>;
 }
+
+const rootElement = document.getElementById("root");
+if (!rootElement) {
+  throw new Error("UI root element is missing");
+}
+createRoot(rootElement).render(<App />);
