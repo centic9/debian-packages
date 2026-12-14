@@ -38,6 +38,7 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
     const log: string[] = [];
 
     await this.runAndLog(log, "git", ["clone", source.cloneUrl(request.build.repository), sourceDirectory]);
+    await this.runAndLog(log, "git", ["fetch", "--tags", "origin"], sourceDirectory);
     await this.checkoutSource(log, request.build.sourceRef, sourceDirectory);
     const resolvedCommit = (await this.runAndLog(
       log,
@@ -105,7 +106,11 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
     } catch {
       log.push(`Remote branch ${sourceRef} was not found; checking out ${sourceRef} directly`);
     }
-    await this.runAndLog(log, "git", ["checkout", "--detach", checkoutRef], sourceDirectory);
+    if (checkoutRef === remoteRef) {
+      await this.runAndLog(log, "git", ["checkout", "-B", sourceRef, checkoutRef], sourceDirectory);
+    } else {
+      await this.runAndLog(log, "git", ["checkout", checkoutRef], sourceDirectory);
+    }
   }
 }
 

@@ -8,7 +8,7 @@ import type { CommandResult } from "./command.js";
 import { LocalDebcraftExecutor } from "./local-executor.js";
 
 describe("LocalDebcraftExecutor", () => {
-  it("checks out remote branches using an explicit remote ref", async () => {
+  it("fetches all tags and checks out remote branches as local branches", async () => {
     const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "local-executor-"));
     const workspace = path.join(dataDirectory, "workspace");
     const calls: Array<{ command: string | undefined; args: string[]; cwd?: string }> = [];
@@ -69,7 +69,12 @@ describe("LocalDebcraftExecutor", () => {
     });
     expect(calls).toContainEqual({
       command: "git",
-      args: ["checkout", "--detach", "refs/remotes/origin/ppa/3.1.8+ds-1"],
+      args: ["fetch", "--tags", "origin"],
+      cwd: path.join(workspace, "source")
+    });
+    expect(calls).toContainEqual({
+      command: "git",
+      args: ["checkout", "-B", "ppa/3.1.8+ds-1", "refs/remotes/origin/ppa/3.1.8+ds-1"],
       cwd: path.join(workspace, "source")
     });
     expect(calls).toContainEqual({

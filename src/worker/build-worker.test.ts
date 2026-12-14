@@ -74,9 +74,20 @@ describe("BuildWorker", () => {
       resolved_commit: "0123456789abcdef0123456789abcdef01234567"
     });
     expect(storedBuild.log_path).toBe(path.join(config.logsDirectory, `build-${build.id}.log`));
+    await expect(fs.stat(path.join(config.workspacesDirectory, `${build.id}-1`))).resolves.toBeDefined();
     expect(database.connection.prepare("SELECT package_name, version, architecture FROM build_outputs WHERE build_id = ?").all(build.id))
       .toEqual([{ package_name: "example", version: "1.0", architecture: "amd64" }]);
     expect(await fs.readFile(storedBuild.log_path, "utf8")).toBe("fake build completed");
+
+    config.keepWorkspaces = false;
+    const [cleanupBuild] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["trixie"]
+    });
+    expect(await worker.runOnce()).toBe(true);
+    await expect(fs.stat(path.join(config.workspacesDirectory, `${cleanupBuild.id}-1`))).rejects.toMatchObject({
+      code: "ENOENT"
+    });
 
     database.close();
   });

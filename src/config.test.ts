@@ -9,6 +9,7 @@ describe("loadConfig", () => {
     expect(config.databasePath).toBe("/tmp/debian-package-build-system/build-system.db");
     expect(config.artifactsDirectory).toBe("/tmp/debian-package-build-system/artifacts");
     expect(config.repositoriesDirectory).toBe("/tmp/debian-package-build-system/repositories");
+    expect(config.keepWorkspaces).toBe(true);
   });
 
   it("deduplicates configured distributions", () => {
@@ -22,5 +23,11 @@ describe("loadConfig", () => {
 
   it("rejects invalid numeric settings", () => {
     expect(() => loadConfig({ PORT: "0" })).toThrow("PORT must be a positive integer");
+  });
+
+  it("parses the workspace retention setting", () => {
+    expect(loadConfig({ KEEP_WORKSPACES: "false" }).keepWorkspaces).toBe(false);
+    expect(loadConfig({ KEEP_WORKSPACES: "yes" }).keepWorkspaces).toBe(true);
+    expect(() => loadConfig({ KEEP_WORKSPACES: "sometimes" })).toThrow("KEEP_WORKSPACES must be a boolean");
   });
 });

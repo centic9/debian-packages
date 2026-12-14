@@ -7,7 +7,9 @@ to `/opt/debian-packages` on a host with Node.js 22 or newer, `git`, `dpkg`,
 Create a dedicated `debian-package-build` user and an environment file at
 `/etc/debian-package-build-system.env`. At minimum, set `DATA_DIR`,
 `GITHUB_TOKEN` (when GitHub Actions execution is enabled), and
-`GITHUB_REPOSITORY`. Keep the file readable only by the service user.
+`GITHUB_REPOSITORY`. Workspaces are retained by default for debugging; set
+`KEEP_WORKSPACES=false` when automatic cleanup is preferred. Keep the file
+readable only by the service user.
 
 Install the two unit files from `deploy/`, run `systemctl daemon-reload`, and
 enable/start both `debian-package-build-system.service` and

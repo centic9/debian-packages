@@ -23,6 +23,7 @@ export interface AppConfig {
   remoteSyncIntervalSeconds: number;
   workerLeaseSeconds: number;
   maxBuildAttempts: number;
+  keepWorkspaces: boolean;
   debcraftCommand: string | undefined;
   debcraftRepository: string;
   debcraftRef: string;
@@ -43,6 +44,20 @@ function positiveInteger(value: string | undefined, fallback: number, name: stri
     throw new Error(`${name} must be a positive integer`);
   }
   return parsed;
+}
+
+function booleanSetting(value: string | undefined, fallback: boolean, name: string): boolean {
+  if (value === undefined || value.trim() === "") {
+    return fallback;
+  }
+
+  if (["true", "1", "yes", "on"].includes(value.trim().toLowerCase())) {
+    return true;
+  }
+  if (["false", "0", "no", "off"].includes(value.trim().toLowerCase())) {
+    return false;
+  }
+  throw new Error(`${name} must be a boolean`);
 }
 
 function distributions(value: string | undefined): string[] {
@@ -83,6 +98,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     ),
     workerLeaseSeconds: positiveInteger(environment.WORKER_LEASE_SECONDS, 1800, "WORKER_LEASE_SECONDS"),
     maxBuildAttempts: positiveInteger(environment.MAX_BUILD_ATTEMPTS, 2, "MAX_BUILD_ATTEMPTS"),
+    keepWorkspaces: booleanSetting(environment.KEEP_WORKSPACES, true, "KEEP_WORKSPACES"),
     debcraftCommand: environment.DEBCRAFT_COMMAND?.trim() || undefined,
     debcraftRepository: environment.DEBCRAFT_REPOSITORY ?? "https://github.com/ottok/debcraft.git",
     debcraftRef: environment.DEBCRAFT_REF ?? "debian/0.9.5",

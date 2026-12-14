@@ -62,7 +62,9 @@ export class BuildWorker {
       console.error(`[build-worker] Build ${build.id} failed: ${message}`, error);
       await this.failBuild(build.id, message, logPath);
     } finally {
-      await fs.rm(workspace, { recursive: true, force: true });
+      if (!this.config.keepWorkspaces) {
+        await fs.rm(workspace, { recursive: true, force: true });
+      }
     }
     return true;
   }

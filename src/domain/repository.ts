@@ -72,6 +72,7 @@ export function initializeDomain(database: DatabaseSync, config: AppConfig): voi
   setSetting.run("supported_distributions", JSON.stringify(config.supportedDistributions), now);
   setSetting.run("reprepro_repository_path", config.repositoriesDirectory, now);
   setSetting.run("remote_sync_interval_seconds", String(config.remoteSyncIntervalSeconds), now);
+  setSetting.run("keep_workspaces", String(config.keepWorkspaces), now);
 
   const upsertDistribution = database.prepare(
     `INSERT INTO distributions (code, family, enabled, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
