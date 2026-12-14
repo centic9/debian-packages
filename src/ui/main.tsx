@@ -25,6 +25,7 @@ export function App() {
   const [builds, setBuilds] = useState<BuildRecord[]>([]);
   const [distributions, setDistributions] = useState<Distribution[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
+  const [packageSearch, setPackageSearch] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -71,9 +72,14 @@ export function App() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const selected = data.getAll("distribution") as string[];
+    const packageRecord = packages.find((item) => item.name === packageSearch);
+    if (!packageRecord) {
+      setError("Select a package from the package suggestions");
+      return;
+    }
     try {
       await request("api/builds", { method: "POST", body: JSON.stringify({
-        packageId: Number(data.get("packageId")), distributions: selected,
+        packageId: packageRecord.id, distributions: selected,
         executor: data.get("executor"), architecture: data.get("architecture") || "amd64"
       })});
       setMessage("Build queued"); await refresh();
@@ -91,16 +97,21 @@ export function App() {
     <header><h1>Debian Package Build System</h1><p className="muted">Build history, root-cause analysis, and reprepro publication.</p></header>
     {error && <p className="error">{error}</p>}
     {message && <p>{message}</p>}
-    <section><h2>Register package</h2><form onSubmit={createPackage} className="grid">
-      <label>Name<input name="name" required /></label>
-      <label>Provider<select name="provider" defaultValue="github"><option>github</option><option>salsa</option><option>codeberg</option><option>local</option></select></label>
-      <label>Repository<input name="repository" placeholder="owner/project" required /></label>
-      <label>Branch/tag/commit<input name="ref" defaultValue="main" required /></label>
-      <button type="submit">Add package</button>
-    </form></section>
     <section><h2>Queue build</h2><form onSubmit={createBuild}>
       <div className="grid">
-        <label>Package<select name="packageId" required>{packages.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>Package
+          <input
+            name="packageSearch"
+            list="package-options"
+            value={packageSearch}
+            onChange={(event) => setPackageSearch(event.target.value)}
+            placeholder="Search packages..."
+            required
+          />
+          <datalist id="package-options">
+            {packages.map((item) => <option key={item.id} value={item.name}>{item.provider}:{item.repository}</option>)}
+          </datalist>
+        </label>
         <label>Executor<select name="executor" defaultValue="local"><option value="local">Local worker</option><option value="github-actions">GitHub Actions</option></select></label>
         <label>Architecture<input name="architecture" defaultValue="amd64" /></label>
       </div>
@@ -118,6 +129,13 @@ export function App() {
     </tbody></table></section>}
     <section><h2>Publications</h2><div className="checks">{distributions.map((item) => <button key={item.code} onClick={() => void publish(item.code)}>Publish {item.code}</button>)}</div>
       {publications.length > 0 && <p className="muted">Latest: {publications[0].distribution} — {publications[0].status}</p>}</section>
+    <section><h2>Register package</h2><form onSubmit={createPackage} className="grid">
+      <label>Name<input name="name" required /></label>
+      <label>Provider<select name="provider" defaultValue="github"><option>github</option><option>salsa</option><option>codeberg</option><option>local</option></select></label>
+      <label>Repository<input name="repository" placeholder="owner/project" required /></label>
+      <label>Branch/tag/commit<input name="ref" defaultValue="main" required /></label>
+      <button type="submit">Add package</button>
+    </form></section>
   </div>;
 }
 
