@@ -79,7 +79,7 @@ jobs:
 
       - name: Record source commit
         working-directory: repo
-        run: git rev-parse HEAD > commit.txt
+        run: git rev-parse HEAD > ../commit.txt
 
       - name: Checkout debcraft
         uses: actions/checkout@v7
@@ -105,7 +105,7 @@ jobs:
           "$HOME/.local/bin/debcraft" build \
             --distribution "$DISTRIBUTION" \
             --release-to "$GITHUB_WORKSPACE/release" \
-            2>&1 | tee build.log
+            2>&1 | tee ../build.log
 
       - name: Replace colons in filenames
         run: |
@@ -120,8 +120,8 @@ jobs:
         with:
           name: build-${{ inputs.build_id }}-${{ inputs.distribution }}-${{ inputs.architecture }}
           path: |
-            repo/build.log
-            repo/commit.txt
+            build.log
+            commit.txt
             release/
             repo/debcraft-build-*/
             debcraft-build-*/
