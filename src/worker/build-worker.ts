@@ -53,15 +53,29 @@ export class BuildWorker {
     const workspace = path.join(this.config.workspacesDirectory, `${build.id}-${build.attempts}`);
     const logPath = path.join(this.config.logsDirectory, `build-${build.id}.log`);
     await fs.mkdir(workspace, { recursive: true });
+    const liveLog = new LiveBuildLog(logPath);
+    await liveLog.open();
 
     try {
-      const result = await this.executor.execute({ build, workspace });
+      const result = await this.executor.execute({
+        build,
+        workspace,
+        onOutput: (chunk) => liveLog.append(chunk)
+      });
+      await liveLog.flush();
       await this.completeBuild(build, result, logPath);
     } catch (error: unknown) {
+      await liveLog.flush();
       const message = error instanceof Error ? error.message : "Build failed";
       const details = formatFailure(`[build-worker] Build ${build.id} failed`, error);
       console.error(details);
-      await this.failBuild(build.id, message, logPath, details);
+      const existingLog = await fs.readFile(logPath, "utf8");
+      await this.failBuild(
+        build.id,
+        message,
+        logPath,
+        existingLog ? `${existingLog}\n${details}\n` : details
+      );
     } finally {
       if (!this.config.keepWorkspaces) {
         await fs.rm(workspace, { recursive: true, force: true });
@@ -89,9 +103,16 @@ export class BuildWorker {
       this.database.prepare(
         `UPDATE builds
          SET status = 'running', attempts = attempts + 1, claimed_by = ?, claimed_at = ?,
-             started_at = ?, updated_at = ?, failure_message = NULL
+             started_at = ?, updated_at = ?, failure_message = NULL, log_path = ?
          WHERE id = ? AND status = 'queued'`
-      ).run(this.workerId, now, now, now, row.id);
+      ).run(
+        this.workerId,
+        now,
+        now,
+        now,
+        path.join(this.config.logsDirectory, `build-${row.id}.log`),
+        row.id
+      );
       this.database.exec("COMMIT");
       logBuildState("build-worker", row.id, "queued", "running", `attempt ${row.attempts + 1}`);
       return {
@@ -279,4 +300,22 @@ export function logBuildState(
 ): void {
   const suffix = details ? ` (${details})` : "";
   console.info(`[${worker}] Build ${buildId} state ${previousState} -> ${nextState}${suffix}`);
+}
+
+class LiveBuildLog {
+  private pending = Promise.resolve();
+
+  constructor(private readonly path: string) {}
+
+  async open(): Promise<void> {
+    await fs.writeFile(this.path, "", "utf8");
+  }
+
+  append(chunk: string): void {
+    this.pending = this.pending.then(() => fs.appendFile(this.path, chunk, "utf8"));
+  }
+
+  async flush(): Promise<void> {
+    await this.pending;
+  }
 }

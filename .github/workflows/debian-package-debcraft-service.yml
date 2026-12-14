@@ -101,7 +101,11 @@ jobs:
           DISTRIBUTION: ${{ inputs.distribution }}
         run: |
           set -o errexit -o nounset -o pipefail
-          "$HOME/.local/bin/debcraft" build --distribution "$DISTRIBUTION" 2>&1 | tee build.log
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          "$HOME/.local/bin/debcraft" build \
+            --distribution "$DISTRIBUTION" \
+            --release-to "$GITHUB_WORKSPACE/release" \
+            2>&1 | tee build.log
 
       - name: Replace colons in filenames
         run: |
@@ -118,6 +122,7 @@ jobs:
           path: |
             repo/build.log
             repo/commit.txt
+            release/
             repo/debcraft-build-*/
             debcraft-build-*/
             /home/runner/.cache/debcraft/debcraft-build-*/

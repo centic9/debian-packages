@@ -36,6 +36,60 @@ class FakeMetadataReader implements PackageMetadataReader {
 }
 
 describe("BuildWorker", () => {
+  it("writes executor output while a build is still running", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "build-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"]
+    });
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let resolveOutput!: () => void;
+    const outputAvailable = new Promise<void>((resolve) => {
+      resolveOutput = resolve;
+    });
+    const executor: LocalBuildExecutor = {
+      execute: async (request) => {
+        request.onOutput?.("debcraft: build started\n");
+        resolveOutput();
+        await started;
+        const packagePath = path.join(request.workspace, "example_1.0_amd64.deb");
+        await fs.writeFile(packagePath, "fake debian package");
+        return {
+          resolvedCommit: "0123456789abcdef0123456789abcdef01234567",
+          packageFiles: [packagePath],
+          log: "debcraft: build started\n"
+        };
+      }
+    };
+    const runPromise = new BuildWorker(database.connection, config, {
+      executor,
+      metadataReader: new FakeMetadataReader(),
+      workerId: "test-worker"
+    }).runOnce();
+
+    await outputAvailable;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await expect(fs.readFile(path.join(config.logsDirectory, `build-${build.id}.log`), "utf8"))
+      .resolves.toContain("debcraft: build started");
+    release();
+    await runPromise;
+
+    database.close();
+  });
+
   it("claims a queued build, stores its artifact metadata, and completes it", async () => {
     const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "build-worker-"));
     const config = loadConfig({ DATA_DIR: dataDirectory });

@@ -85,9 +85,17 @@ export class RemoteBuildWorker {
       this.database.prepare(
         `UPDATE builds
          SET status = 'running', attempts = attempts + 1, claimed_by = ?, claimed_at = ?,
-             started_at = ?, updated_at = ?, remote_status = 'dispatching', failure_message = NULL
+             started_at = ?, updated_at = ?, remote_status = 'dispatching',
+             failure_message = NULL, log_path = ?
          WHERE id = ? AND status = 'queued'`
-      ).run(this.workerId, now, now, now, row.id);
+      ).run(
+        this.workerId,
+        now,
+        now,
+        now,
+        path.join(this.config.logsDirectory, `build-${row.id}.log`),
+        row.id
+      );
       this.database.exec("COMMIT");
       logBuildState("remote-worker", row.id, "queued", "running", "remote dispatching");
       return { ...toBuildWorkItem(row), attempts: row.attempts + 1 };

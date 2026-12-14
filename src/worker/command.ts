@@ -1,11 +1,14 @@
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
 
 export interface CommandResult {
   stdout: string;
   stderr: string;
+}
+
+export interface CommandOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  onOutput?: (chunk: string) => void;
 }
 
 export class CommandError extends Error {
@@ -21,24 +24,30 @@ export class CommandError extends Error {
 export async function runCommand(
   command: string,
   args: string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}
+  options: CommandOptions = {}
 ): Promise<CommandResult> {
-  try {
-    const result = await execFileAsync(command, args, {
+  return new Promise((resolve, reject) => {
+    const child = execFile(command, args, {
       cwd: options.cwd,
       env: options.env,
       maxBuffer: 64 * 1024 * 1024
+    }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new CommandError(
+          error.message ?? `Command failed: ${command}`,
+          stdout,
+          stderr
+        ));
+        return;
+      }
+      resolve({ stdout, stderr });
     });
-    return {
-      stdout: result.stdout,
-      stderr: result.stderr
-    };
-  } catch (error: unknown) {
-    const commandError = error as { stdout?: string; stderr?: string; message?: string };
-    throw new CommandError(
-      commandError.message ?? `Command failed: ${command}`,
-      commandError.stdout ?? "",
-      commandError.stderr ?? ""
-    );
-  }
+
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      options.onOutput?.(chunk.toString());
+    });
+    child.stderr?.on("data", (chunk: Buffer | string) => {
+      options.onOutput?.(chunk.toString());
+    });
+  });
 }
