@@ -11,9 +11,13 @@ describe("LocalDebcraftExecutor", () => {
   it("checks out remote branches using an explicit remote ref", async () => {
     const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "local-executor-"));
     const workspace = path.join(dataDirectory, "workspace");
-    const calls: Array<{ command: string; args: string[] }> = [];
-    const command = async (commandName: string, args: string[]): Promise<CommandResult> => {
-      calls.push({ command: commandName, args });
+    const calls: Array<{ command: string | undefined; args: string[]; cwd?: string }> = [];
+    const command = async (
+      commandName: string,
+      args: string[],
+      options?: { cwd?: string }
+    ): Promise<CommandResult> => {
+      calls.push({ command: commandName, args, cwd: options?.cwd });
       if (commandName === "git" && args[0] === "clone") {
         await fs.mkdir(args[args.length - 1], { recursive: true });
         await fs.writeFile(path.join(args[args.length - 1], "example.deb"), "package");
@@ -46,15 +50,34 @@ describe("LocalDebcraftExecutor", () => {
     };
     const executor = new LocalDebcraftExecutor(
       loadConfig({ DATA_DIR: dataDirectory }),
-      { prepare: async () => "fake-debcraft" },
+      {
+        prepare: async () => ({
+          command: "./debcraft.sh",
+          workingDirectory: path.join(workspace, "debcraft-source"),
+          checkoutDirectory: path.join(workspace, "debcraft-source")
+        })
+      },
       command
     );
 
-    await executor.execute({ build, workspace });
+    const result = await executor.execute({ build, workspace });
 
     expect(calls).toContainEqual({
       command: "git",
-      args: ["checkout", "--detach", "refs/remotes/origin/ppa/3.1.8+ds-1"]
+      args: ["rev-parse", "HEAD"],
+      cwd: path.join(workspace, "source")
     });
+    expect(calls).toContainEqual({
+      command: "git",
+      args: ["checkout", "--detach", "refs/remotes/origin/ppa/3.1.8+ds-1"],
+      cwd: path.join(workspace, "source")
+    });
+    expect(calls).toContainEqual({
+      command: "./debcraft.sh",
+      args: ["build", "--distribution", "bookworm", path.join(workspace, "source")],
+      cwd: path.join(workspace, "debcraft-source")
+    });
+    expect(result.log).toContain("Package commit: 0123456789abcdef0123456789abcdef01234567");
+    expect(result.log).toContain("Debcraft commit: 0123456789abcdef0123456789abcdef01234567");
   });
 });

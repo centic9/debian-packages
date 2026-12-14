@@ -45,13 +45,23 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
       ["rev-parse", "HEAD"],
       sourceDirectory
     )).stdout.trim();
+    log.push(`Package commit: ${resolvedCommit}`);
 
     const debcraft = await this.toolProvider.prepare(request.workspace, request.build.debcraftRef);
+    if (debcraft.checkoutDirectory) {
+      const debcraftCommit = (await this.runAndLog(
+        log,
+        "git",
+        ["rev-parse", "HEAD"],
+        debcraft.checkoutDirectory
+      )).stdout.trim();
+      log.push(`Debcraft commit: ${debcraftCommit}`);
+    }
     await this.runAndLog(
       log,
-      debcraft,
-      ["build", "--distribution", request.build.distribution],
-      sourceDirectory
+      debcraft.command,
+      ["build", "--distribution", request.build.distribution, sourceDirectory],
+      debcraft.workingDirectory
     );
 
     const packageFiles = await findDebianPackages(sourceDirectory);

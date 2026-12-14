@@ -21,7 +21,11 @@ describe("GitDebcraftToolProvider", () => {
     const provider = new GitDebcraftToolProvider(loadConfig({ DATA_DIR: dataDirectory }), command);
     const executable = await provider.prepare(workspace, "debian/0.9.5");
 
-    expect(executable).toBe(path.join(workspace, "debcraft-source", "debcraft.sh"));
-    await expect(fs.access(executable)).resolves.toBeUndefined();
+    expect(executable).toEqual({
+      command: "./debcraft.sh",
+      workingDirectory: path.join(workspace, "debcraft-source"),
+      checkoutDirectory: path.join(workspace, "debcraft-source")
+    });
+    await expect(fs.access(path.join(workspace, "debcraft-source", "debcraft.sh"))).resolves.toBeUndefined();
   });
 });

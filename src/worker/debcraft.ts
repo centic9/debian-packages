@@ -5,7 +5,13 @@ import type { AppConfig } from "../config.js";
 import { runCommand } from "./command.js";
 
 export interface DebcraftToolProvider {
-  prepare(workspace: string, requestedRef: string | null): Promise<string>;
+  prepare(workspace: string, requestedRef: string | null): Promise<PreparedDebcraft>;
+}
+
+export interface PreparedDebcraft {
+  command: string;
+  workingDirectory?: string;
+  checkoutDirectory?: string;
 }
 
 export class GitDebcraftToolProvider implements DebcraftToolProvider {
@@ -14,9 +20,9 @@ export class GitDebcraftToolProvider implements DebcraftToolProvider {
     private readonly command = runCommand
   ) {}
 
-  async prepare(workspace: string, requestedRef: string | null): Promise<string> {
+  async prepare(workspace: string, requestedRef: string | null): Promise<PreparedDebcraft> {
     if (this.config.debcraftCommand) {
-      return this.config.debcraftCommand;
+      return { command: this.config.debcraftCommand };
     }
 
     const toolSource = path.join(workspace, "debcraft-source");
@@ -33,6 +39,10 @@ export class GitDebcraftToolProvider implements DebcraftToolProvider {
     ]);
     const debcraftPath = path.join(toolSource, "debcraft.sh");
     await fs.access(debcraftPath, constants.X_OK);
-    return debcraftPath;
+    return {
+      command: "./debcraft.sh",
+      workingDirectory: toolSource,
+      checkoutDirectory: toolSource
+    };
   }
 }
