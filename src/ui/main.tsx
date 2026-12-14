@@ -10,6 +10,14 @@ type BuildRecord = {
 };
 type Publication = { id: number; distribution: string; status: string; createdAt: string; output: string | null };
 type Distribution = { code: string; family: string; enabled: boolean };
+const queueStatuses = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+const queueLabels: Record<typeof queueStatuses[number], string> = {
+  queued: "Pending",
+  running: "Underway",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  cancelled: "Cancelled"
+};
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { headers: { "content-type": "application/json" }, ...options });
@@ -46,7 +54,11 @@ export function App() {
       setError(cause instanceof Error ? cause.message : "Unable to load application data");
     }
   };
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const latest = useMemo(() => {
     const result = new Map<string, BuildRecord>();
@@ -56,6 +68,9 @@ export function App() {
     }
     return result;
   }, [builds]);
+  const queueCounts = useMemo(() => Object.fromEntries(
+    queueStatuses.map((status) => [status, builds.filter((build) => build.status === status).length])
+  ) as Record<typeof queueStatuses[number], number>, [builds]);
 
   const createPackage = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -118,6 +133,21 @@ export function App() {
       <p>Distributions</p><div className="checks">{distributions.map((item) => <label key={item.code}><input type="checkbox" name="distribution" value={item.code} defaultChecked />{item.code}</label>)}</div>
       <button type="submit">Queue build</button>
     </form></section>
+    <section><h2>Build queue</h2>
+      <div className="queue-grid">
+        {queueStatuses.map((status) => <div className={`queue-card ${status}`} key={status}>
+          <span>{queueLabels[status]}</span><strong>{queueCounts[status]}</strong>
+        </div>)}
+      </div>
+      <table><thead><tr><th>Build</th><th>Package</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Created</th></tr></thead><tbody>
+        {builds.slice(0, 20).map((build) => <tr key={build.id}>
+          <td>#{build.id}</td><td>{build.packageName}</td><td>{build.distribution}</td>
+          <td className={`status ${build.status}`}>{queueLabels[build.status as typeof queueStatuses[number]] ?? build.status}</td>
+          <td>{build.executor}</td><td>{new Date(build.createdAt).toLocaleString()}</td>
+        </tr>)}
+      </tbody></table>
+      {builds.length === 0 && <p className="muted">No builds have been queued yet.</p>}
+    </section>
     <section><h2>Packages</h2><table><thead><tr><th>Package</th><th>Source</th>{distributions.map((item) => <th key={item.code}>{item.code}</th>)}<th>Actions</th></tr></thead><tbody>
       {packages.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><br /><span className="muted">{item.ref}</span></td><td>{item.provider}:{item.repository}</td>{distributions.map((distribution) => {
         const build = latest.get(`${item.id}:${distribution}`);

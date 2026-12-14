@@ -21,6 +21,14 @@ th, td { padding: .6rem; border-bottom: 1px solid #e4e8ec; text-align: left; ver
 .status.queued, .status.running { color: #9a6700; }
 .checks { display: flex; flex-wrap: wrap; gap: .75rem; }
 .checks label { display: flex; align-items: center; font-weight: 400; }
+.queue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.queue-card { display: flex; justify-content: space-between; align-items: center; padding: .8rem; border-left: 4px solid #87909a; background: #f4f6f8; border-radius: 4px; }
+.queue-card strong { font-size: 1.5rem; }
+.queue-card.queued { border-color: #9a6700; }
+.queue-card.running { border-color: #165d9c; }
+.queue-card.succeeded { border-color: #18794e; }
+.queue-card.failed { border-color: #b42318; }
+.queue-card.cancelled { border-color: #5b6773; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #111827; color: #e5e7eb; padding: 1rem; border-radius: 4px; }
 .error { color: #b42318; }
 .muted { color: #5b6773; }
