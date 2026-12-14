@@ -20,6 +20,41 @@ const queueLabels: Record<typeof queueStatuses[number], string> = {
   cancelled: "Cancelled"
 };
 
+function BuildLog({ buildId }: { buildId: number }) {
+  const [log, setLog] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const showLog = async () => {
+    if (log !== null) {
+      setLog(null);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`api/builds/${buildId}/log`);
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(body.error ?? `Unable to load log (${response.status})`);
+      }
+      setLog(await response.text());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load log");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return <div>
+    <button className="secondary" type="button" onClick={() => void showLog()} disabled={loading}>
+      {loading ? "Loading..." : log === null ? "View log" : "Hide log"}
+    </button>
+    {error && <div className="error">{error}</div>}
+    {log !== null && <pre>{log}</pre>}
+  </div>;
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { headers: { "content-type": "application/json" }, ...options });
   if (!response.ok) {
@@ -145,7 +180,7 @@ export function App() {
           <td>#{build.id}</td><td>{build.packageName}</td><td>{build.distribution}</td>
           <td className={`status ${build.status}`}>{queueLabels[build.status as typeof queueStatuses[number]] ?? build.status}</td>
           <td>{build.executor}</td><td>{new Date(build.createdAt).toLocaleString()}</td>
-          <td><a href={`api/builds/${build.id}/log`} target="_blank" rel="noreferrer">view log</a></td>
+          <td><BuildLog buildId={build.id} /></td>
         </tr>)}
       </tbody></table>
       {builds.length === 0 && <p className="muted">No builds have been queued yet.</p>}
@@ -157,7 +192,7 @@ export function App() {
       })}<td><button className="secondary" onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? "Hide history" : "Build history"}</button></td></tr>)}
     </tbody></table></section>
     {expanded !== null && <section><h2>Build history: {packages.find((item) => item.id === expanded)?.name}</h2><table><thead><tr><th>ID</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Commit</th><th>Log</th></tr></thead><tbody>
-      {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}>      <td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td>{build.failureMessage && <div className="error">{build.failureMessage}</div>}<a href={`api/builds/${build.id}/log`} target="_blank" rel="noreferrer">view log</a></td></tr>)}
+      {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}>      <td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td>{build.failureMessage && <div className="error">{build.failureMessage}</div>}<BuildLog buildId={build.id} /></td></tr>)}
     </tbody></table></section>}
     <section><h2>Publications</h2><div className="checks">{distributions.map((item) => <button key={item.code} onClick={() => void publish(item.code)}>Publish {item.code}</button>)}</div>
       {publications.length > 0 && <p className="muted">Latest: {publications[0].distribution} — {publications[0].status}</p>}</section>
