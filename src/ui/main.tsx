@@ -19,6 +19,7 @@ const queueLabels: Record<typeof queueStatuses[number], string> = {
   failed: "Failed",
   cancelled: "Cancelled"
 };
+const QUEUE_PAGE_SIZE = 10;
 
 function BuildLog({ buildId }: { buildId: number }) {
   const [log, setLog] = useState<string | null>(null);
@@ -71,6 +72,7 @@ export function App() {
   const [publications, setPublications] = useState<Publication[]>([]);
   const [packageSearch, setPackageSearch] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [queuePage, setQueuePage] = useState(1);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -107,6 +109,18 @@ export function App() {
   const queueCounts = useMemo(() => Object.fromEntries(
     queueStatuses.map((status) => [status, builds.filter((build) => build.status === status).length])
   ) as Record<typeof queueStatuses[number], number>, [builds]);
+  const queueBuilds = useMemo(
+    () => [...builds].sort((left, right) => right.id - left.id),
+    [builds]
+  );
+  const queuePageCount = Math.max(1, Math.ceil(queueBuilds.length / QUEUE_PAGE_SIZE));
+  const visibleQueueBuilds = queueBuilds.slice(
+    (queuePage - 1) * QUEUE_PAGE_SIZE,
+    queuePage * QUEUE_PAGE_SIZE
+  );
+  useEffect(() => {
+    setQueuePage((current) => Math.min(current, queuePageCount));
+  }, [queuePageCount]);
 
   const createPackage = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -176,7 +190,7 @@ export function App() {
         </div>)}
       </div>
       <table><thead><tr><th>Build</th><th>Package</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Created</th><th>Log</th></tr></thead><tbody>
-        {builds.slice(0, 20).map((build) => <tr key={build.id}>
+        {visibleQueueBuilds.map((build) => <tr key={build.id}>
           <td>#{build.id}</td><td>{build.packageName}</td><td>{build.distribution}</td>
           <td className={`status ${build.status}`}>{queueLabels[build.status as typeof queueStatuses[number]] ?? build.status}</td>
           <td>{build.executor}</td><td>{new Date(build.createdAt).toLocaleString()}</td>
@@ -184,6 +198,25 @@ export function App() {
         </tr>)}
       </tbody></table>
       {builds.length === 0 && <p className="muted">No builds have been queued yet.</p>}
+      {queueBuilds.length > QUEUE_PAGE_SIZE && <nav className="pagination" aria-label="Build queue pages">
+        <button
+          className="secondary"
+          type="button"
+          disabled={queuePage === 1}
+          onClick={() => setQueuePage((current) => Math.max(1, current - 1))}
+        >
+          Previous
+        </button>
+        <span>Page {queuePage} of {queuePageCount}</span>
+        <button
+          className="secondary"
+          type="button"
+          disabled={queuePage === queuePageCount}
+          onClick={() => setQueuePage((current) => Math.min(queuePageCount, current + 1))}
+        >
+          Next
+        </button>
+      </nav>}
     </section>
     <section><h2>Packages</h2><table><thead><tr><th>Package</th><th>Source</th>{distributions.map((item) => <th key={item.code}>{item.code}</th>)}<th>Actions</th></tr></thead><tbody>
       {packages.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><br /><span className="muted">{item.ref}</span></td><td>{item.provider}:{item.repository}</td>{distributions.map((distribution) => {

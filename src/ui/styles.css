@@ -29,6 +29,7 @@ th, td { padding: .6rem; border-bottom: 1px solid #e4e8ec; text-align: left; ver
 .queue-card.succeeded { border-color: #18794e; }
 .queue-card.failed { border-color: #b42318; }
 .queue-card.cancelled { border-color: #5b6773; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 1rem; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #111827; color: #e5e7eb; padding: 1rem; border-radius: 4px; }
 .error { color: #b42318; }
 .muted { color: #5b6773; }
