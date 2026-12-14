@@ -59,8 +59,9 @@ export class BuildWorker {
       await this.completeBuild(build, result, logPath);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Build failed";
-      console.error(`[build-worker] Build ${build.id} failed: ${message}`, error);
-      await this.failBuild(build.id, message, logPath);
+      const details = formatFailure(`[build-worker] Build ${build.id} failed`, error);
+      console.error(details);
+      await this.failBuild(build.id, message, logPath, details);
     } finally {
       if (!this.config.keepWorkspaces) {
         await fs.rm(workspace, { recursive: true, force: true });
@@ -92,6 +93,7 @@ export class BuildWorker {
          WHERE id = ? AND status = 'queued'`
       ).run(this.workerId, now, now, now, row.id);
       this.database.exec("COMMIT");
+      logBuildState("build-worker", row.id, "queued", "running", `attempt ${row.attempts + 1}`);
       return {
         ...toBuildWorkItem(row),
         attempts: row.attempts + 1,
@@ -104,14 +106,28 @@ export class BuildWorker {
   }
 
   private recoverStaleBuilds(): void {
-    const threshold = new Date(this.now().getTime() - this.config.workerLeaseSeconds * 1000).toISOString();
+    const now = this.now();
+    const threshold = new Date(now.getTime() - this.config.workerLeaseSeconds * 1000).toISOString();
+    const staleBuilds = this.database.prepare(
+      `SELECT id, attempts FROM builds
+       WHERE status = 'running' AND claimed_at < ?`
+    ).all(threshold) as Array<{ id: number; attempts: number }>;
     this.database.prepare(
       `UPDATE builds
        SET status = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END,
            claimed_by = NULL, claimed_at = NULL, updated_at = ?,
            failure_message = CASE WHEN attempts < ? THEN NULL ELSE 'Worker lease expired' END
        WHERE status = 'running' AND claimed_at < ?`
-    ).run(this.config.maxBuildAttempts, this.now().toISOString(), this.config.maxBuildAttempts, threshold);
+    ).run(this.config.maxBuildAttempts, now.toISOString(), this.config.maxBuildAttempts, threshold);
+    for (const build of staleBuilds) {
+      logBuildState(
+        "build-worker",
+        build.id,
+        "running",
+        build.attempts < this.config.maxBuildAttempts ? "queued" : "failed",
+        "worker lease expired"
+      );
+    }
   }
 
   private async completeBuild(
@@ -128,10 +144,12 @@ export class BuildWorker {
       logPath,
       this.now()
     );
+    logBuildState("build-worker", build.id, "running", "succeeded");
   }
 
-  private async failBuild(buildId: number, message: string, logPath: string): Promise<void> {
-    await persistFailedBuild(this.database, buildId, message, logPath, this.now());
+  private async failBuild(buildId: number, message: string, logPath: string, details: string): Promise<void> {
+    await persistFailedBuild(this.database, buildId, message, logPath, this.now(), details);
+    logBuildState("build-worker", buildId, "running", "failed");
   }
 }
 
@@ -235,13 +253,30 @@ export async function persistFailedBuild(
   buildId: number,
   message: string,
   logPath: string,
-  nowDate = new Date()
+  nowDate = new Date(),
+  logOutput = message
 ): Promise<void> {
-  await fs.writeFile(logPath, message, "utf8");
+  await fs.writeFile(logPath, logOutput, "utf8");
   const now = nowDate.toISOString();
   database.prepare(
     `UPDATE builds SET status = 'failed', completed_at = ?, updated_at = ?, claimed_by = NULL,
      claimed_at = NULL, log_path = ?, failure_message = ? WHERE id = ?`
   ).run(now, now, logPath, message, buildId);
-  new LogAnalyzer(database).persist(buildId, message, nowDate);
+  new LogAnalyzer(database).persist(buildId, logOutput, nowDate);
+}
+
+export function formatFailure(prefix: string, error: unknown): string {
+  const details = error instanceof Error ? error.stack ?? error.message : String(error);
+  return `${prefix}: ${details}`;
+}
+
+export function logBuildState(
+  worker: string,
+  buildId: number,
+  previousState: string,
+  nextState: string,
+  details?: string
+): void {
+  const suffix = details ? ` (${details})` : "";
+  console.info(`[${worker}] Build ${buildId} state ${previousState} -> ${nextState}${suffix}`);
 }

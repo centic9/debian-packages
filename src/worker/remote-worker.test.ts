@@ -39,6 +39,12 @@ class FakeRemoteClient implements RemoteBuildClient {
   }
 }
 
+class FailingDispatchClient extends FakeRemoteClient {
+  async dispatch(): Promise<{ dispatchedAt: string }> {
+    throw new Error("GITHUB_TOKEN is required for GitHub Actions builds");
+  }
+}
+
 class FakeMetadataReader implements PackageMetadataReader {
   async read(): Promise<{ packageName: string; version: string; architecture: string }> {
     return { packageName: "example", version: "2.0", architecture: "amd64" };
@@ -46,6 +52,43 @@ class FakeMetadataReader implements PackageMetadataReader {
 }
 
 describe("RemoteBuildWorker", () => {
+  it("writes dispatch failures and their stack traces to the build log", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "remote-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"],
+      executor: "github-actions"
+    });
+    const worker = new RemoteBuildWorker(database.connection, config, {
+      client: new FailingDispatchClient(),
+      workerId: "test-remote-worker"
+    });
+
+    expect(await worker.runOnce()).toBe(true);
+
+    const log = await fs.readFile(path.join(config.logsDirectory, `build-${build.id}.log`), "utf8");
+    expect(log).toContain(`[remote-worker] Build ${build.id} dispatch failed`);
+    expect(log).toContain("Error: GITHUB_TOKEN is required for GitHub Actions builds");
+    expect(log).toContain("at FailingDispatchClient.dispatch");
+    expect(database.connection.prepare("SELECT status, failure_message FROM builds WHERE id = ?").get(build.id))
+      .toEqual({
+        status: "failed",
+        failure_message: "GITHUB_TOKEN is required for GitHub Actions builds"
+      });
+
+    database.close();
+  });
+
   it("dispatches and then synchronizes a successful GitHub Actions build", async () => {
     const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "remote-worker-"));
     const config = loadConfig({ DATA_DIR: dataDirectory });

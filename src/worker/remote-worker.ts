@@ -4,7 +4,12 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AppConfig } from "../config.js";
 import { DomainError, type BuildWorkItem } from "../domain/repository.js";
 import { ensureStorageDirectories } from "../storage/filesystem.js";
-import { persistFailedBuild, persistSuccessfulBuild } from "./build-worker.js";
+import {
+  formatFailure,
+  logBuildState,
+  persistFailedBuild,
+  persistSuccessfulBuild
+} from "./build-worker.js";
 import {
   GitHubActionsClient,
   type RemoteBuildClient
@@ -84,6 +89,7 @@ export class RemoteBuildWorker {
          WHERE id = ? AND status = 'queued'`
       ).run(this.workerId, now, now, now, row.id);
       this.database.exec("COMMIT");
+      logBuildState("remote-worker", row.id, "queued", "running", "remote dispatching");
       return { ...toBuildWorkItem(row), attempts: row.attempts + 1 };
     } catch (error) {
       this.database.exec("ROLLBACK");
@@ -100,15 +106,19 @@ export class RemoteBuildWorker {
          updated_at = ? WHERE id = ?`
       ).run(dispatched.dispatchedAt, dispatched.runId ?? null, this.now().toISOString(), build.id);
       await fs.writeFile(logPath, `Dispatched GitHub Actions build for ${build.id}\n`, "utf8");
+      logBuildState("remote-worker", build.id, "dispatching", "dispatched");
     } catch (error: unknown) {
-      console.error(`[remote-worker] Build ${build.id} dispatch failed`, error);
+      const details = formatFailure(`[remote-worker] Build ${build.id} dispatch failed`, error);
+      console.error(details);
       await persistFailedBuild(
         this.database,
         build.id,
         error instanceof Error ? error.message : "GitHub Actions dispatch failed",
         logPath,
-        this.now()
+        this.now(),
+        details
       );
+      logBuildState("remote-worker", build.id, "running", "failed");
     }
   }
 
@@ -134,6 +144,7 @@ export class RemoteBuildWorker {
         this.database.prepare(
           "UPDATE builds SET remote_run_id = ?, remote_status = 'running', updated_at = ? WHERE id = ?"
         ).run(String(runId), this.now().toISOString(), build.id);
+        logBuildState("remote-worker", build.id, build.remoteStatus ?? "dispatched", "running");
       }
     }
     if (!runId) {
@@ -141,9 +152,13 @@ export class RemoteBuildWorker {
     }
 
     const status = await this.client.getRunStatus(runId);
+    const nextRemoteStatus = status.status === "completed" ? status.conclusion ?? "unknown" : status.status;
     this.database.prepare(
       "UPDATE builds SET remote_status = ?, updated_at = ? WHERE id = ?"
-    ).run(status.status === "completed" ? status.conclusion ?? "unknown" : status.status, this.now().toISOString(), build.id);
+    ).run(nextRemoteStatus, this.now().toISOString(), build.id);
+    if (build.remoteStatus !== nextRemoteStatus) {
+      logBuildState("remote-worker", build.id, build.remoteStatus ?? "unknown", nextRemoteStatus, "remote status");
+    }
     if (status.status !== "completed") {
       return;
     }
@@ -157,6 +172,7 @@ export class RemoteBuildWorker {
         logPath,
         this.now()
       );
+      logBuildState("remote-worker", build.id, "running", "failed", `GitHub Actions conclusion ${status.conclusion ?? "unknown"}`);
       return;
     }
 
@@ -175,15 +191,19 @@ export class RemoteBuildWorker {
       this.database.prepare(
         "UPDATE builds SET remote_status = 'success', remote_run_id = ?, updated_at = ? WHERE id = ?"
       ).run(String(runId), this.now().toISOString(), build.id);
+      logBuildState("remote-worker", build.id, "running", "succeeded");
     } catch (error: unknown) {
-      console.error(`[remote-worker] Build ${build.id} synchronization failed`, error);
+      const details = formatFailure(`[remote-worker] Build ${build.id} synchronization failed`, error);
+      console.error(details);
       await persistFailedBuild(
         this.database,
         build.id,
         error instanceof Error ? error.message : "GitHub Actions artifact download failed",
         logPath,
-        this.now()
+        this.now(),
+        details
       );
+      logBuildState("remote-worker", build.id, "running", "failed");
     } finally {
       await fs.rm(workspace, { recursive: true, force: true });
     }
@@ -193,6 +213,7 @@ export class RemoteBuildWorker {
 interface RemoteBuildWorkItem extends BuildWorkItem {
   attempts: number;
   remoteDispatchedAt: string | null;
+  remoteStatus: string | null;
 }
 
 interface RemoteBuildRow {
@@ -238,6 +259,7 @@ function toBuildWorkItem(row: RemoteBuildRow): RemoteBuildWorkItem {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     attempts: row.attempts,
-    remoteDispatchedAt: row.remote_dispatched_at
+    remoteDispatchedAt: row.remote_dispatched_at,
+    remoteStatus: row.remote_status
   };
 }
