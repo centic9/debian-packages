@@ -27,8 +27,17 @@ describe("openDatabase", () => {
       { version: 2 },
       { version: 3 },
       { version: 4 },
-      { version: 5 }
+      { version: 5 },
+      { version: 6 }
     ]);
+    expect(database.connection.prepare("SELECT COUNT(*) AS count FROM packages").get()).toEqual({ count: 24 });
+    expect(database.connection.prepare(
+      "SELECT provider, repository, ref FROM packages WHERE name = ?"
+    ).get("centic9/mtools-ppa")).toEqual({
+      provider: "github",
+      repository: "centic9/mtools-ppa",
+      ref: "ppa/4.0.48-1"
+    });
     expect(database.connection.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all())
       .toEqual(
         expect.arrayContaining([

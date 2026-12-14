@@ -7,6 +7,7 @@ function createRepository(): { repository: DomainRepository; close: () => void }
   const database = openDatabase(":memory:");
   const config = loadConfig({ DATA_DIR: "/tmp/domain-api-test" });
   initializeDomain(database.connection, config);
+  database.connection.exec("DELETE FROM packages");
   return {
     repository: new DomainRepository(database.connection, config),
     close: database.close

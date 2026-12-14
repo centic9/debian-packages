@@ -17,7 +17,8 @@ const MIGRATIONS: Migration[] = [
   { version: 2, fileName: "002_domain.sql" },
   { version: 3, fileName: "003_worker.sql" },
   { version: 4, fileName: "004_remote_worker.sql" },
-  { version: 5, fileName: "005_log_analysis.sql" }
+  { version: 5, fileName: "005_log_analysis.sql" },
+  { version: 6, fileName: "006_initial_packages.sql" }
 ];
 
 export function openDatabase(databasePath: string): DatabaseConnection {
