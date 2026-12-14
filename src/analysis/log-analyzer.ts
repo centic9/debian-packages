@@ -49,6 +49,14 @@ const RULES: LogRule[] = [
     suggestedAction: "Check the debcraft version and the package's Debian source layout."
   },
   {
+    ruleId: "v1/executable-not-found",
+    pattern: /\bspawn .* ENOENT\b|\bENOENT\b.*(?:debcraft|executable|command)/i,
+    severity: "error",
+    explanation: "The worker could not start a required executable.",
+    confidence: 0.98,
+    suggestedAction: "Verify that the tool was installed at the configured path and that the worker user can execute it."
+  },
+  {
     ruleId: "v1/unsupported-toolchain",
     pattern: /command not found|no such file or directory|unsupported .*distribution|not available for this release/i,
     severity: "warning",

@@ -58,4 +58,17 @@ describe("log analysis", () => {
 
     database.close();
   });
+
+  it("identifies missing executable failures", () => {
+    const findings = analyzeLog(
+      "spawn /var/lib/build/debcraft-home/.local/bin/debcraft ENOENT"
+    );
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        ruleId: "v1/executable-not-found",
+        severity: "error"
+      })
+    ]);
+  });
 });

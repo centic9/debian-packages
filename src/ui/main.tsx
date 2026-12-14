@@ -90,7 +90,7 @@ export function App() {
     const selected = data.getAll("distribution") as string[];
     const packageRecord = packages.find((item) => item.name === packageSearch);
     if (!packageRecord) {
-      setError("Select a package from the package suggestions");
+      setError("Please select a package from the package suggestions");
       return;
     }
     try {
@@ -140,11 +140,12 @@ export function App() {
           <span>{queueLabels[status]}</span><strong>{queueCounts[status]}</strong>
         </div>)}
       </div>
-      <table><thead><tr><th>Build</th><th>Package</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Created</th></tr></thead><tbody>
+      <table><thead><tr><th>Build</th><th>Package</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Created</th><th>Log</th></tr></thead><tbody>
         {builds.slice(0, 20).map((build) => <tr key={build.id}>
           <td>#{build.id}</td><td>{build.packageName}</td><td>{build.distribution}</td>
           <td className={`status ${build.status}`}>{queueLabels[build.status as typeof queueStatuses[number]] ?? build.status}</td>
           <td>{build.executor}</td><td>{new Date(build.createdAt).toLocaleString()}</td>
+          <td><a href={`api/builds/${build.id}/log`} target="_blank" rel="noreferrer">view log</a></td>
         </tr>)}
       </tbody></table>
       {builds.length === 0 && <p className="muted">No builds have been queued yet.</p>}

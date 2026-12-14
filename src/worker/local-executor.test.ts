@@ -1,0 +1,60 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../config.js";
+import type { BuildWorkItem } from "../domain/repository.js";
+import type { CommandResult } from "./command.js";
+import { LocalDebcraftExecutor } from "./local-executor.js";
+
+describe("LocalDebcraftExecutor", () => {
+  it("checks out remote branches using an explicit remote ref", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "local-executor-"));
+    const workspace = path.join(dataDirectory, "workspace");
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const command = async (commandName: string, args: string[]): Promise<CommandResult> => {
+      calls.push({ command: commandName, args });
+      if (commandName === "git" && args[0] === "clone") {
+        await fs.mkdir(args[args.length - 1], { recursive: true });
+        await fs.writeFile(path.join(args[args.length - 1], "example.deb"), "package");
+      }
+      return {
+        stdout: commandName === "git" && args[0] === "rev-parse"
+          ? "0123456789abcdef0123456789abcdef01234567\n"
+          : "",
+        stderr: ""
+      };
+    };
+    const build: BuildWorkItem = {
+      id: 1,
+      packageId: 1,
+      packageName: "example",
+      provider: "github",
+      repository: "owner/example",
+      sourceRef: "ppa/3.1.8+ds-1",
+      distribution: "bookworm",
+      architecture: "amd64",
+      requestedRef: "ppa/3.1.8+ds-1",
+      resolvedCommit: null,
+      debcraftRef: null,
+      executor: "local",
+      status: "queued",
+      failureMessage: null,
+      remoteRunId: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const executor = new LocalDebcraftExecutor(
+      loadConfig({ DATA_DIR: dataDirectory }),
+      { prepare: async () => "fake-debcraft" },
+      command
+    );
+
+    await executor.execute({ build, workspace });
+
+    expect(calls).toContainEqual({
+      command: "git",
+      args: ["checkout", "--detach", "refs/remotes/origin/ppa/3.1.8+ds-1"]
+    });
+  });
+});

@@ -22,10 +22,15 @@ export interface LocalBuildExecutor {
 }
 
 export class LocalDebcraftExecutor implements LocalBuildExecutor {
+  private readonly command: typeof runCommand;
+
   constructor(
     private readonly config: AppConfig,
-    private readonly toolProvider: DebcraftToolProvider = new GitDebcraftToolProvider(config)
-  ) {}
+    private readonly toolProvider: DebcraftToolProvider = new GitDebcraftToolProvider(config),
+    commandRunner: typeof runCommand = runCommand
+  ) {
+    this.command = commandRunner;
+  }
 
   async execute(request: BuildExecutionRequest): Promise<BuildExecutionResult> {
     const sourceDirectory = path.join(request.workspace, "source");
@@ -33,7 +38,7 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
     const log: string[] = [];
 
     await this.runAndLog(log, "git", ["clone", source.cloneUrl(request.build.repository), sourceDirectory]);
-    await this.runAndLog(log, "git", ["checkout", "--detach", request.build.sourceRef], sourceDirectory);
+    await this.checkoutSource(log, request.build.sourceRef, sourceDirectory);
     const resolvedCommit = (await this.runAndLog(
       log,
       "git",
@@ -69,7 +74,7 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
   ): Promise<CommandResult> {
     log.push(`$ ${command} ${args.join(" ")}`);
     try {
-      const result = await runCommand(command, args, { cwd });
+      const result = await this.command(command, args, { cwd });
       log.push(result.stdout, result.stderr);
       return result;
     } catch (error) {
@@ -79,6 +84,18 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
       }
       throw error;
     }
+  }
+
+  private async checkoutSource(log: string[], sourceRef: string, sourceDirectory: string): Promise<void> {
+    const remoteRef = `refs/remotes/origin/${sourceRef}`;
+    let checkoutRef = sourceRef;
+    try {
+      await this.runAndLog(log, "git", ["rev-parse", "--verify", `${remoteRef}^{commit}`], sourceDirectory);
+      checkoutRef = remoteRef;
+    } catch {
+      log.push(`Remote branch ${sourceRef} was not found; checking out ${sourceRef} directly`);
+    }
+    await this.runAndLog(log, "git", ["checkout", "--detach", checkoutRef], sourceDirectory);
   }
 }
 
