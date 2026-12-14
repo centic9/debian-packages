@@ -114,49 +114,19 @@ export class BuildWorker {
     result: BuildExecutionResult,
     logPath: string
   ): Promise<void> {
-    const artifactDirectory = path.join(this.config.artifactsDirectory, `build-${build.id}`);
-    await fs.mkdir(artifactDirectory, { recursive: true });
-    const outputRows: Array<PackageMetadata & { filePath: string; sha256: string }> = [];
-    for (const sourcePath of result.packageFiles) {
-      const targetPath = path.join(artifactDirectory, path.basename(sourcePath));
-      await fs.copyFile(sourcePath, targetPath);
-      const metadata = await this.metadataReader.read(targetPath);
-      const checksum = await sha256(targetPath);
-      outputRows.push({ ...metadata, filePath: targetPath, sha256: checksum });
-    }
-
-    await fs.writeFile(logPath, result.log, "utf8");
-    const now = this.now().toISOString();
-    this.database.exec("BEGIN");
-    try {
-      const insert = this.database.prepare(
-        `INSERT INTO build_outputs
-         (build_id, package_name, version, architecture, file_path, sha256, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const output of outputRows) {
-        insert.run(build.id, output.packageName, output.version, output.architecture, output.filePath, output.sha256, now);
-      }
-      this.database.prepare(
-        `UPDATE builds
-         SET status = 'succeeded', resolved_commit = ?, completed_at = ?, updated_at = ?,
-             claimed_by = NULL, claimed_at = NULL, log_path = ?, failure_message = NULL
-         WHERE id = ?`
-      ).run(result.resolvedCommit, now, now, logPath, build.id);
-      this.database.exec("COMMIT");
-    } catch (error) {
-      this.database.exec("ROLLBACK");
-      throw error;
-    }
+    await persistSuccessfulBuild(
+      this.database,
+      this.config,
+      this.metadataReader,
+      build.id,
+      result,
+      logPath,
+      this.now()
+    );
   }
 
   private async failBuild(buildId: number, message: string, logPath: string): Promise<void> {
-    await fs.writeFile(logPath, message, "utf8");
-    const now = this.now().toISOString();
-    this.database.prepare(
-      `UPDATE builds SET status = 'failed', completed_at = ?, updated_at = ?, claimed_by = NULL,
-       claimed_at = NULL, log_path = ?, failure_message = ? WHERE id = ?`
-    ).run(now, now, logPath, message, buildId);
+    await persistFailedBuild(this.database, buildId, message, logPath, this.now());
   }
 }
 
@@ -205,4 +175,64 @@ async function sha256(filePath: string): Promise<string> {
   const crypto = await import("node:crypto");
   const contents = await fs.readFile(filePath);
   return crypto.createHash("sha256").update(contents).digest("hex");
+}
+
+export async function persistSuccessfulBuild(
+  database: DatabaseSync,
+  config: AppConfig,
+  metadataReader: PackageMetadataReader,
+  buildId: number,
+  result: BuildExecutionResult,
+  logPath: string,
+  nowDate = new Date()
+): Promise<void> {
+  const artifactDirectory = path.join(config.artifactsDirectory, `build-${buildId}`);
+  await fs.mkdir(artifactDirectory, { recursive: true });
+  const outputRows: Array<PackageMetadata & { filePath: string; sha256: string }> = [];
+  for (const sourcePath of result.packageFiles) {
+    const targetPath = path.join(artifactDirectory, path.basename(sourcePath));
+    await fs.copyFile(sourcePath, targetPath);
+    const metadata = await metadataReader.read(targetPath);
+    const checksum = await sha256(targetPath);
+    outputRows.push({ ...metadata, filePath: targetPath, sha256: checksum });
+  }
+
+  await fs.writeFile(logPath, result.log, "utf8");
+  const now = nowDate.toISOString();
+  database.exec("BEGIN");
+  try {
+    const insert = database.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const output of outputRows) {
+      insert.run(buildId, output.packageName, output.version, output.architecture, output.filePath, output.sha256, now);
+    }
+    database.prepare(
+      `UPDATE builds
+       SET status = 'succeeded', resolved_commit = ?, completed_at = ?, updated_at = ?,
+           claimed_by = NULL, claimed_at = NULL, log_path = ?, failure_message = NULL
+       WHERE id = ?`
+    ).run(result.resolvedCommit, now, now, logPath, buildId);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export async function persistFailedBuild(
+  database: DatabaseSync,
+  buildId: number,
+  message: string,
+  logPath: string,
+  nowDate = new Date()
+): Promise<void> {
+  await fs.writeFile(logPath, message, "utf8");
+  const now = nowDate.toISOString();
+  database.prepare(
+    `UPDATE builds SET status = 'failed', completed_at = ?, updated_at = ?, claimed_by = NULL,
+     claimed_at = NULL, log_path = ?, failure_message = ? WHERE id = ?`
+  ).run(now, now, logPath, message, buildId);
 }

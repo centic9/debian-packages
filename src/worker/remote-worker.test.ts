@@ -1,0 +1,91 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../config.js";
+import { DomainRepository, initializeDomain } from "../domain/repository.js";
+import { openDatabase } from "../storage/database.js";
+import type { RemoteBuildClient, RemoteRunStatus } from "./github-actions.js";
+import type { BuildExecutionResult } from "./local-executor.js";
+import type { PackageMetadataReader } from "./package-metadata.js";
+import { RemoteBuildWorker } from "./remote-worker.js";
+
+class FakeRemoteClient implements RemoteBuildClient {
+  async dispatch(): Promise<{ dispatchedAt: string }> {
+    return { dispatchedAt: new Date().toISOString() };
+  }
+
+  async findRun(): Promise<number> {
+    return 42;
+  }
+
+  async getRunStatus(): Promise<RemoteRunStatus> {
+    return { status: "completed", conclusion: "success", headSha: null };
+  }
+
+  async downloadArtifacts(
+    _build: Parameters<RemoteBuildClient["downloadArtifacts"]>[0],
+    _runId: number,
+    targetDirectory: string
+  ): Promise<BuildExecutionResult> {
+    const packagePath = path.join(targetDirectory, "example.deb");
+    await fs.mkdir(targetDirectory, { recursive: true });
+    await fs.writeFile(packagePath, "remote package");
+    return {
+      resolvedCommit: "abcdef0123456789abcdef0123456789abcdef01",
+      packageFiles: [packagePath],
+      log: "remote build completed"
+    };
+  }
+}
+
+class FakeMetadataReader implements PackageMetadataReader {
+  async read(): Promise<{ packageName: string; version: string; architecture: string }> {
+    return { packageName: "example", version: "2.0", architecture: "amd64" };
+  }
+}
+
+describe("RemoteBuildWorker", () => {
+  it("dispatches and then synchronizes a successful GitHub Actions build", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "remote-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"],
+      executor: "github-actions"
+    });
+    const worker = new RemoteBuildWorker(database.connection, config, {
+      client: new FakeRemoteClient(),
+      metadataReader: new FakeMetadataReader(),
+      workerId: "test-remote-worker"
+    });
+
+    expect(await worker.runOnce()).toBe(true);
+    expect(database.connection.prepare("SELECT status, remote_status FROM builds WHERE id = ?").get(build.id))
+      .toEqual({ status: "running", remote_status: "dispatched" });
+
+    expect(await worker.runOnce()).toBe(true);
+    expect(database.connection.prepare(
+      "SELECT status, remote_run_id, remote_status, resolved_commit FROM builds WHERE id = ?"
+    ).get(build.id)).toEqual({
+      status: "succeeded",
+      remote_run_id: "42",
+      remote_status: "success",
+      resolved_commit: "abcdef0123456789abcdef0123456789abcdef01"
+    });
+    expect(database.connection.prepare(
+      "SELECT package_name, version FROM build_outputs WHERE build_id = ?"
+    ).all(build.id)).toEqual([{ package_name: "example", version: "2.0" }]);
+
+    database.close();
+  });
+});

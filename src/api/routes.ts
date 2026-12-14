@@ -5,6 +5,7 @@ import {
   type DomainRepository,
   type PackageInput
 } from "../domain/repository.js";
+import type { RemoteBuildWorker } from "../worker/remote-worker.js";
 
 interface IdParams {
   id: string;
@@ -22,7 +23,11 @@ function parseId(value: string, type: string): number {
   return id;
 }
 
-export function registerApiRoutes(app: FastifyInstance, repository: DomainRepository): void {
+export function registerApiRoutes(
+  app: FastifyInstance,
+  repository: DomainRepository,
+  remoteWorker?: RemoteBuildWorker
+): void {
   app.get("/api/distributions", async () => repository.listDistributions());
   app.get("/api/settings", async () => repository.getSettings());
 
@@ -49,6 +54,13 @@ export function registerApiRoutes(app: FastifyInstance, repository: DomainReposi
   app.post<{ Body: BuildInput }>("/api/builds", async (request, reply) => {
     const builds = repository.createBuilds(request.body);
     return reply.code(202).send({ builds });
+  });
+  app.post<{ Params: IdParams }>("/api/builds/:id/sync", async (request) => {
+    if (!remoteWorker) {
+      throw new DomainError(503, "Remote build worker is not available");
+    }
+    await remoteWorker.synchronizeBuild(parseId(request.params.id, "Build"));
+    return repository.getBuild(parseId(request.params.id, "Build"));
   });
 
   app.post<{ Body: PublicationInput }>("/api/publications", async (request, reply) => {

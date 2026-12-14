@@ -7,11 +7,16 @@ import {
   initializeDomain
 } from "./domain/repository.js";
 import type { DatabaseConnection } from "./storage/database.js";
+import { RemoteBuildWorker } from "./worker/remote-worker.js";
 
 export function buildApp(config: AppConfig, database: DatabaseConnection): FastifyInstance {
   const app = Fastify({ logger: { level: config.logLevel } });
   initializeDomain(database.connection, config);
-  registerApiRoutes(app, new DomainRepository(database.connection, config));
+  registerApiRoutes(
+    app,
+    new DomainRepository(database.connection, config),
+    new RemoteBuildWorker(database.connection, config)
+  );
 
   app.get("/health", async () => ({
     status: "ok",

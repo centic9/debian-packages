@@ -1,0 +1,123 @@
+name: Build Debian Package with Debcraft (Service)
+run-name: Build build-${{ inputs.build_id }} - ${{ inputs.source_provider }}/${{ inputs.source_repository }}@${{ inputs.source_ref }} - ${{ inputs.distribution }}-${{ inputs.architecture }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: "Local build identifier"
+        required: true
+        type: string
+      source_provider:
+        description: "Source hosting provider"
+        required: true
+        type: choice
+        options:
+          - github
+          - salsa
+          - codeberg
+      source_repository:
+        description: "Repository path, for example owner/project"
+        required: true
+        type: string
+      source_ref:
+        description: "Branch, tag, or commit to build"
+        required: true
+        type: string
+      distribution:
+        description: "Debian or Ubuntu distribution codename"
+        required: true
+        type: string
+      architecture:
+        description: "Debian architecture"
+        required: true
+        default: amd64
+        type: string
+      debcraft_repository:
+        description: "Debcraft repository"
+        required: false
+        default: ottok/debcraft
+        type: string
+      debcraft_ref:
+        description: "Debcraft branch, tag, or commit"
+        required: false
+        default: debian/0.9.5
+        type: string
+
+jobs:
+  build-deb:
+    name: Build ${{ inputs.distribution }}-${{ inputs.architecture }} for build-${{ inputs.build_id }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitHub package source
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.source_repository }}
+          path: repo
+          ref: ${{ inputs.source_ref }}
+          fetch-tags: true
+          fetch-depth: 0
+        if: ${{ inputs.source_provider == 'github' }}
+
+      - name: Checkout Salsa package source
+        env:
+          SOURCE_REPOSITORY: ${{ inputs.source_repository }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -eu
+          git clone --branch "$SOURCE_REF" "https://salsa.debian.org/$SOURCE_REPOSITORY.git" repo
+        if: ${{ inputs.source_provider == 'salsa' }}
+
+      - name: Checkout Codeberg package source
+        env:
+          SOURCE_REPOSITORY: ${{ inputs.source_repository }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -eu
+          git clone --branch "$SOURCE_REF" "https://codeberg.org/$SOURCE_REPOSITORY.git" repo
+        if: ${{ inputs.source_provider == 'codeberg' }}
+
+      - name: Record source commit
+        working-directory: repo
+        run: git rev-parse HEAD > commit.txt
+
+      - name: Checkout debcraft
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.debcraft_repository }}
+          path: debcraft
+          ref: ${{ inputs.debcraft_ref }}
+
+      - name: Install required software
+        run: sudo apt install -y make podman
+
+      - name: Install debcraft
+        working-directory: debcraft
+        run: make install-local
+
+      - name: Run build
+        working-directory: repo
+        env:
+          DISTRIBUTION: ${{ inputs.distribution }}
+        run: |
+          set -o errexit -o nounset -o pipefail
+          "$HOME/.local/bin/debcraft" build --distribution "$DISTRIBUTION" 2>&1 | tee build.log
+
+      - name: Replace colons in filenames
+        run: |
+          set -eu
+          find debcraft-build-* /home/runner/.cache/debcraft/debcraft-build-* -type f -name "*:*" -print0 2>/dev/null |
+            while IFS= read -r -d '' file; do
+              mv "$file" "$(printf '%s' "$file" | tr ':' '-')"
+            done
+
+      - name: Save binary artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ inputs.build_id }}-${{ inputs.distribution }}-${{ inputs.architecture }}
+          path: |
+            repo/build.log
+            repo/commit.txt
+            repo/debcraft-build-*/
+            debcraft-build-*/
+            /home/runner/.cache/debcraft/debcraft-build-*/
