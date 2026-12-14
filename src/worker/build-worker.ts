@@ -59,6 +59,7 @@ export class BuildWorker {
       await this.completeBuild(build, result, logPath);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Build failed";
+      console.error(`[build-worker] Build ${build.id} failed: ${message}`, error);
       await this.failBuild(build.id, message, logPath);
     } finally {
       await fs.rm(workspace, { recursive: true, force: true });
@@ -73,9 +74,10 @@ export class BuildWorker {
       const row = this.database.prepare(
         `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
                 b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
-                b.executor, b.status, b.remote_run_id, b.created_at, b.updated_at, b.attempts
+                b.executor, b.status, b.failure_message, b.remote_run_id, b.created_at, b.updated_at, b.attempts
          FROM builds b JOIN packages p ON p.id = b.package_id
-         WHERE b.status = 'queued' ORDER BY b.created_at, b.id LIMIT 1`
+         WHERE b.status = 'queued' AND b.executor = 'local'
+         ORDER BY b.created_at, b.id LIMIT 1`
       ).get() as unknown as ClaimRow | undefined;
       if (!row) {
         this.database.exec("COMMIT");
@@ -145,6 +147,7 @@ interface ClaimRow {
   debcraft_ref: string | null;
   executor: string;
   status: string;
+  failure_message: string | null;
   remote_run_id: string | null;
   created_at: string;
   updated_at: string;
@@ -166,6 +169,7 @@ function toBuildWorkItem(row: ClaimRow): BuildWorkItem {
     debcraftRef: row.debcraft_ref,
     executor: row.executor,
     status: row.status,
+    failureMessage: row.failure_message,
     remoteRunId: row.remote_run_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at

@@ -6,7 +6,8 @@ type PackageRecord = {
 };
 type BuildRecord = {
   id: number; packageId: number; packageName: string; distribution: string; architecture: string;
-  requestedRef: string; resolvedCommit: string | null; executor: string; status: string; createdAt: string;
+  requestedRef: string; resolvedCommit: string | null; executor: string; status: string;
+  failureMessage: string | null; createdAt: string;
 };
 type Publication = { id: number; distribution: string; status: string; createdAt: string; output: string | null };
 type Distribution = { code: string; family: string; enabled: boolean };
@@ -155,7 +156,7 @@ export function App() {
       })}<td><button className="secondary" onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? "Hide history" : "Build history"}</button></td></tr>)}
     </tbody></table></section>
     {expanded !== null && <section><h2>Build history: {packages.find((item) => item.id === expanded)?.name}</h2><table><thead><tr><th>ID</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Commit</th><th>Log</th></tr></thead><tbody>
-      {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}><td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td><a href={`api/builds/${build.id}/log`} target="_blank" rel="noreferrer">view log</a></td></tr>)}
+      {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}>      <td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td>{build.failureMessage && <div className="error">{build.failureMessage}</div>}<a href={`api/builds/${build.id}/log`} target="_blank" rel="noreferrer">view log</a></td></tr>)}
     </tbody></table></section>}
     <section><h2>Publications</h2><div className="checks">{distributions.map((item) => <button key={item.code} onClick={() => void publish(item.code)}>Publish {item.code}</button>)}</div>
       {publications.length > 0 && <p className="muted">Latest: {publications[0].distribution} — {publications[0].status}</p>}</section>

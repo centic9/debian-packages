@@ -26,12 +26,19 @@ process.once("SIGTERM", stop);
 
 try {
   do {
-    const processed = await worker.runOnce();
-    const remoteDue = Date.now() - lastRemoteSync >= config.remoteSyncIntervalSeconds * 1000;
-    const remoteProcessed = remoteDue ? await remoteWorker.runOnce() : false;
-    const publicationProcessed = await publicationWorker.runOnce();
-    if (remoteDue) {
-      lastRemoteSync = Date.now();
+    let processed = false;
+    let remoteProcessed = false;
+    let publicationProcessed = false;
+    try {
+      processed = await worker.runOnce();
+      const remoteDue = Date.now() - lastRemoteSync >= config.remoteSyncIntervalSeconds * 1000;
+      remoteProcessed = remoteDue ? await remoteWorker.runOnce() : false;
+      publicationProcessed = await publicationWorker.runOnce();
+      if (remoteDue) {
+        lastRemoteSync = Date.now();
+      }
+    } catch (error) {
+      console.error("[worker] Worker iteration failed", error);
     }
     if (oneShot || stopping) {
       break;

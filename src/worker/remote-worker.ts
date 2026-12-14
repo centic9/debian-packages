@@ -67,7 +67,7 @@ export class RemoteBuildWorker {
       const row = this.database.prepare(
         `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
                 b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
-                b.executor, b.status, b.remote_run_id, b.remote_dispatched_at, b.remote_status,
+                b.executor, b.status, b.failure_message, b.remote_run_id, b.remote_dispatched_at, b.remote_status,
                 b.created_at, b.updated_at, b.attempts
          FROM builds b JOIN packages p ON p.id = b.package_id
          WHERE b.status = 'queued' AND b.executor = 'github-actions'
@@ -101,6 +101,7 @@ export class RemoteBuildWorker {
       ).run(dispatched.dispatchedAt, dispatched.runId ?? null, this.now().toISOString(), build.id);
       await fs.writeFile(logPath, `Dispatched GitHub Actions build for ${build.id}\n`, "utf8");
     } catch (error: unknown) {
+      console.error(`[remote-worker] Build ${build.id} dispatch failed`, error);
       await persistFailedBuild(
         this.database,
         build.id,
@@ -175,6 +176,7 @@ export class RemoteBuildWorker {
         "UPDATE builds SET remote_status = 'success', remote_run_id = ?, updated_at = ? WHERE id = ?"
       ).run(String(runId), this.now().toISOString(), build.id);
     } catch (error: unknown) {
+      console.error(`[remote-worker] Build ${build.id} synchronization failed`, error);
       await persistFailedBuild(
         this.database,
         build.id,
@@ -207,6 +209,7 @@ interface RemoteBuildRow {
   debcraft_ref: string | null;
   executor: string;
   status: string;
+  failure_message: string | null;
   remote_run_id: string | null;
   remote_dispatched_at: string | null;
   remote_status: string | null;
@@ -230,6 +233,7 @@ function toBuildWorkItem(row: RemoteBuildRow): RemoteBuildWorkItem {
     debcraftRef: row.debcraft_ref,
     executor: row.executor,
     status: row.status,
+    failureMessage: row.failure_message,
     remoteRunId: row.remote_run_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

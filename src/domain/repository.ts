@@ -34,6 +34,7 @@ export interface BuildRecord {
   debcraftRef: string | null;
   executor: string;
   status: string;
+  failureMessage: string | null;
   remoteRunId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -207,7 +208,7 @@ export class DomainRepository {
     const rows = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, b.distribution_code, b.architecture,
               b.requested_ref, b.resolved_commit, b.debcraft_ref, b.executor, b.status,
-              b.remote_run_id, b.created_at, b.updated_at
+              b.failure_message, b.remote_run_id, b.created_at, b.updated_at
        FROM builds b JOIN packages p ON p.id = b.package_id
        ORDER BY b.created_at DESC`
     ).all() as unknown as BuildRow[];
@@ -218,7 +219,7 @@ export class DomainRepository {
     const row = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, b.distribution_code, b.architecture,
               b.requested_ref, b.resolved_commit, b.debcraft_ref, b.executor, b.status,
-              b.remote_run_id, b.created_at, b.updated_at
+              b.failure_message, b.remote_run_id, b.created_at, b.updated_at
        FROM builds b JOIN packages p ON p.id = b.package_id WHERE b.id = ?`
     ).get(id) as BuildRow | undefined;
     if (!row) {
@@ -258,7 +259,7 @@ export class DomainRepository {
     const row = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
               b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
-              b.executor, b.status, b.remote_run_id, b.created_at, b.updated_at
+              b.executor, b.status, b.failure_message, b.remote_run_id, b.created_at, b.updated_at
        FROM builds b JOIN packages p ON p.id = b.package_id WHERE b.id = ?`
     ).get(id) as unknown as (BuildRow & {
       provider: SourceProvider;
@@ -356,6 +357,7 @@ interface BuildRow {
   debcraft_ref: string | null;
   executor: string;
   status: string;
+  failure_message: string | null;
   remote_run_id: string | null;
   created_at: string;
   updated_at: string;
@@ -391,6 +393,7 @@ function toBuildRecord(row: BuildRow): BuildRecord {
     debcraftRef: row.debcraft_ref,
     executor: row.executor,
     status: row.status,
+    failureMessage: row.failure_message,
     remoteRunId: row.remote_run_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at

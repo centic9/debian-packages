@@ -109,7 +109,37 @@ describe("BuildWorker", () => {
     expect(await worker.runOnce()).toBe(true);
     expect(database.connection.prepare("SELECT status, failure_message FROM builds WHERE id = ?").get(build.id))
       .toEqual({ status: "failed", failure_message: "debcraft failed" });
+    expect(repository.getBuild(build.id).failureMessage).toBe("debcraft failed");
     expect(await worker.runOnce()).toBe(false);
+
+    database.close();
+  });
+
+  it("does not claim GitHub Actions builds", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "build-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "remote-example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"],
+      executor: "github-actions"
+    });
+    const worker = new BuildWorker(database.connection, config, {
+      executor: new FakeExecutor(),
+      metadataReader: new FakeMetadataReader()
+    });
+
+    expect(await worker.runOnce()).toBe(false);
+    expect(database.connection.prepare("SELECT status, attempts FROM builds WHERE id = ?").get(build.id))
+      .toEqual({ status: "queued", attempts: 0 });
 
     database.close();
   });
