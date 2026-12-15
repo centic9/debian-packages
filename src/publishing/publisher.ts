@@ -3,7 +3,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { AppConfig } from "../config.js";
 import { DomainRepository } from "../domain/repository.js";
-import { runCommand, type CommandResult } from "../worker/command.js";
+import { CommandError, runCommand, type CommandResult } from "../worker/command.js";
 
 export interface PublicationCandidate {
   buildId: number;
@@ -112,9 +112,9 @@ export class RepreproPublisher {
     distribution: string,
     dryRun: boolean
   ): Promise<PublicationResult> {
-    const candidates = await this.selectLatestSuccessful(distribution);
     const output: string[] = [];
     try {
+      const candidates = await this.selectLatestSuccessful(distribution);
       if (dryRun) {
         output.push(`Dry run: ${candidates.length} package(s) selected`);
       } else {
@@ -146,8 +146,17 @@ export class RepreproPublisher {
       this.repository.updatePublication(publicationId, "succeeded", result.output);
       return result;
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Repository publication failed";
-      this.repository.updatePublication(publicationId, "failed", `${output.join("\n")}\n${message}`);
+      const details = [
+        output.join("\n"),
+        error instanceof CommandError ? error.stdout : "",
+        error instanceof CommandError ? error.stderr : "",
+        error instanceof Error ? error.stack ?? error.message : String(error)
+      ].filter(Boolean).join("\n");
+      this.repository.updatePublication(
+        publicationId,
+        "failed",
+        details || "Repository publication failed"
+      );
       throw error;
     }
   }

@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { LogController, type FastifyInstance } from "fastify";
 import { LogAnalyzer } from "./analysis/log-analyzer.js";
 import type { AppConfig } from "./config.js";
 import { registerApiRoutes } from "./api/routes.js";
@@ -11,7 +11,10 @@ import type { DatabaseConnection } from "./storage/database.js";
 import { RemoteBuildWorker } from "./worker/remote-worker.js";
 
 export function buildApp(config: AppConfig, database: DatabaseConnection): FastifyInstance {
-  const app = Fastify({ logger: { level: config.logLevel } });
+  const app = Fastify({
+    logger: { level: config.logLevel },
+    logController: new LogController({ disableRequestLogging: true })
+  });
   initializeDomain(database.connection, config);
   registerApiRoutes(
     app,

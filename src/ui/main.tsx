@@ -278,7 +278,18 @@ export function App() {
       {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}>      <td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td>{build.failureMessage && <div className="error">{build.failureMessage}</div>}<BuildLog buildId={build.id} /></td></tr>)}
     </tbody></table></section>}
     <section><h2>Publications</h2><div className="checks">{distributions.map((item) => <button key={item.code} onClick={() => void publish(item.code)}>Publish {item.code}</button>)}</div>
-      {publications.length > 0 && <p className="muted">Latest: {publications[0].distribution} — {publications[0].status}</p>}</section>
+      {publications.length > 0 && <table><thead><tr><th>Distribution</th><th>Status</th><th>Created</th><th>Details</th></tr></thead><tbody>
+        {publications.map((publication) => <tr key={publication.id}>
+          <td>{publication.distribution}</td>
+          <td className={`status ${publication.status}`}>{publication.status}</td>
+          <td>{new Date(publication.createdAt).toLocaleString()}</td>
+          <td>{publication.output ? <details open={publication.status === "failed"}>
+            <summary>{publication.status === "failed" ? "Show error details" : "Show output"}</summary>
+            <pre>{publication.output}</pre>
+          </details> : <span className="muted">No output recorded</span>}</td>
+        </tr>)}
+      </tbody></table>}
+    </section>
     <section><h2>Register package</h2><form onSubmit={createPackage} className="grid">
       <label>Name<input name="name" required /></label>
       <label>Provider<select name="provider" defaultValue="github"><option>github</option><option>salsa</option><option>codeberg</option><option>local</option></select></label>

@@ -89,7 +89,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     workspacesDirectory: path.resolve(
       environment.WORKSPACES_DIR ?? path.join(dataDirectory, "workspaces")
     ),
-    logLevel: environment.LOG_LEVEL ?? "info",
+    logLevel: environment.LOG_LEVEL ?? "warn",
     supportedDistributions: distributions(environment.SUPPORTED_DISTRIBUTIONS),
     remoteSyncIntervalSeconds: positiveInteger(
       environment.REMOTE_SYNC_INTERVAL_SECONDS,

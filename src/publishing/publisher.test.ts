@@ -7,6 +7,7 @@ import { DomainRepository, initializeDomain } from "../domain/repository.js";
 import { openDatabase } from "../storage/database.js";
 import { PublicationWorker } from "../worker/publication-worker.js";
 import { RepreproPublisher, type VersionComparator } from "./publisher.js";
+import { CommandError } from "../worker/command.js";
 
 class LexicalComparator implements VersionComparator {
   async compare(left: string, right: string): Promise<number> {
@@ -106,6 +107,32 @@ describe("RepreproPublisher", () => {
     )).toContain("Codename: noble");
     expect(database.connection.prepare("SELECT status FROM publishes WHERE id = ?").get(publicationId))
       .toEqual({ status: "succeeded" });
+
+    database.close();
+  });
+
+  it("persists command stdout and stderr when publication fails", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "publisher-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const publicationId = repository.createPublication("bookworm");
+    const publisher = new RepreproPublisher(database.connection, config, {
+      comparator: new LexicalComparator(),
+      command: async () => {
+        throw new CommandError("Command failed: reprepro", "stdout details", "stderr details", 2);
+      }
+    });
+
+    await expect(publisher.publishExisting(publicationId, "bookworm")).rejects.toThrow("Command failed: reprepro");
+
+    const publication = database.connection.prepare(
+      "SELECT status, output FROM publishes WHERE id = ?"
+    ).get(publicationId) as { status: string; output: string };
+    expect(publication.status).toBe("failed");
+    expect(publication.output).toContain("stdout details");
+    expect(publication.output).toContain("stderr details");
 
     database.close();
   });

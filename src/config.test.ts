@@ -11,6 +11,7 @@ describe("loadConfig", () => {
     expect(config.repositoriesDirectory).toBe("/tmp/debian-package-build-system/repositories");
     expect(config.keepWorkspaces).toBe(true);
     expect(config.maxBuildAttempts).toBe(1);
+    expect(config.logLevel).toBe("warn");
   });
 
   it("deduplicates configured distributions", () => {
