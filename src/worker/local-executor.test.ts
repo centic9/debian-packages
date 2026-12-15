@@ -49,6 +49,7 @@ describe("LocalDebcraftExecutor", () => {
       debcraftRef: null,
       executor: "local",
       status: "queued",
+      version: null,
       failureMessage: null,
       remoteRunId: null,
       createdAt: new Date().toISOString(),

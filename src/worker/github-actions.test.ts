@@ -31,6 +31,7 @@ describe("GitHubActionsClient", () => {
       debcraftRef: null,
       executor: "github-actions",
       status: "queued",
+      version: null,
       failureMessage: null,
       remoteRunId: null,
       createdAt: new Date().toISOString(),

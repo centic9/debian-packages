@@ -6,7 +6,7 @@ type PackageRecord = {
 };
 type BuildRecord = {
   id: number; packageId: number; packageName: string; distribution: string; architecture: string;
-  requestedRef: string; resolvedCommit: string | null; executor: string; status: string;
+  requestedRef: string; resolvedCommit: string | null; executor: string; status: string; version: string | null;
   failureMessage: string | null; remoteRunId: string | null; createdAt: string;
 };
 type Publication = { id: number; distribution: string; status: string; createdAt: string; output: string | null };
@@ -111,6 +111,14 @@ export function App() {
       if (build.status !== "succeeded") {
         continue;
       }
+      const key = `${build.packageId}:${build.distribution}`;
+      if (!result.has(key) || result.get(key)!.id < build.id) result.set(key, build);
+    }
+    return result;
+  }, [builds]);
+  const latestAttempts = useMemo(() => {
+    const result = new Map<string, BuildRecord>();
+    for (const build of builds) {
       const key = `${build.packageId}:${build.distribution}`;
       if (!result.has(key) || result.get(key)!.id < build.id) result.set(key, build);
     }
@@ -268,9 +276,14 @@ export function App() {
     <section><h2>Packages</h2><table><thead><tr><th>Package</th><th>Source</th>{distributions.map((item) => <th key={item.code}>{item.code}</th>)}<th>Actions</th></tr></thead><tbody>
       {packages.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><br /><span className="muted">{item.ref}</span></td><td>{item.provider}:{item.repository}</td>{distributions.map((distribution) => {
         const build = latest.get(`${item.id}:${distribution.code}`);
+        const latestAttempt = latestAttempts.get(`${item.id}:${distribution.code}`);
         const rebuildKey = `${item.id}:${distribution.code}`;
         return <td key={distribution.code}><div className="distribution-cell">
-          {build ? <span className={`status ${build.status}`}>{build.status}</span> : <span className="muted">—</span>}
+          {build
+            ? <span className="status succeeded package-version">{build.version ?? "Succeeded"}</span>
+            : latestAttempt?.status === "failed"
+              ? <span className="status failed">Failed</span>
+              : <span className="muted">—</span>}
           <button
             className="secondary rebuild-button"
             type="button"

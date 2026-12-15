@@ -210,6 +210,7 @@ function toBuildWorkItem(row: ClaimRow): BuildWorkItem {
     debcraftRef: row.debcraft_ref,
     executor: row.executor,
     status: row.status,
+    version: null,
     failureMessage: row.failure_message,
     remoteRunId: row.remote_run_id,
     createdAt: row.created_at,

@@ -34,6 +34,7 @@ export interface BuildRecord {
   debcraftRef: string | null;
   executor: string;
   status: string;
+  version: string | null;
   failureMessage: string | null;
   remoteRunId: string | null;
   createdAt: string;
@@ -210,6 +211,7 @@ export class DomainRepository {
     const rows = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, b.distribution_code, b.architecture,
               b.requested_ref, b.resolved_commit, b.debcraft_ref, b.executor, b.status,
+              (SELECT o.version FROM build_outputs o WHERE o.build_id = b.id ORDER BY o.id LIMIT 1) AS version,
               b.failure_message, b.remote_run_id, b.created_at, b.updated_at
        FROM builds b JOIN packages p ON p.id = b.package_id
        ORDER BY b.created_at DESC`
@@ -221,6 +223,7 @@ export class DomainRepository {
     const row = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, b.distribution_code, b.architecture,
               b.requested_ref, b.resolved_commit, b.debcraft_ref, b.executor, b.status,
+              (SELECT o.version FROM build_outputs o WHERE o.build_id = b.id ORDER BY o.id LIMIT 1) AS version,
               b.failure_message, b.remote_run_id, b.created_at, b.updated_at
        FROM builds b JOIN packages p ON p.id = b.package_id WHERE b.id = ?`
     ).get(id) as BuildRow | undefined;
@@ -261,7 +264,9 @@ export class DomainRepository {
     const row = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
               b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
-              b.executor, b.status, b.failure_message, b.remote_run_id, b.created_at, b.updated_at
+              b.executor, b.status,
+              (SELECT o.version FROM build_outputs o WHERE o.build_id = b.id ORDER BY o.id LIMIT 1) AS version,
+              b.failure_message, b.remote_run_id, b.created_at, b.updated_at
        FROM builds b JOIN packages p ON p.id = b.package_id WHERE b.id = ?`
     ).get(id) as unknown as (BuildRow & {
       provider: SourceProvider;
@@ -359,6 +364,7 @@ interface BuildRow {
   debcraft_ref: string | null;
   executor: string;
   status: string;
+  version: string | null;
   failure_message: string | null;
   remote_run_id: string | null;
   created_at: string;
@@ -395,6 +401,7 @@ function toBuildRecord(row: BuildRow): BuildRecord {
     debcraftRef: row.debcraft_ref,
     executor: row.executor,
     status: row.status,
+    version: row.version,
     failureMessage: row.failure_message,
     remoteRunId: row.remote_run_id,
     createdAt: row.created_at,

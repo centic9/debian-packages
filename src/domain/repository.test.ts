@@ -3,13 +3,18 @@ import { loadConfig } from "../config.js";
 import { openDatabase } from "../storage/database.js";
 import { DomainRepository, initializeDomain } from "./repository.js";
 
-function createRepository(): { repository: DomainRepository; close: () => void } {
+function createRepository(): {
+  repository: DomainRepository;
+  connection: ReturnType<typeof openDatabase>["connection"];
+  close: () => void;
+} {
   const database = openDatabase(":memory:");
   const config = loadConfig({ DATA_DIR: "/tmp/domain-api-test" });
   initializeDomain(database.connection, config);
   database.connection.exec("DELETE FROM packages");
   return {
     repository: new DomainRepository(database.connection, config),
+    connection: database.connection,
     close: database.close
   };
 }
@@ -67,6 +72,35 @@ describe("DomainRepository", () => {
       packageId: packageRecord.id,
       distributions: ["jammy"]
     })).toThrow("globally supported");
+
+    close();
+  });
+
+  it("includes the first built package version in build records", () => {
+    const { repository, connection, close } = createRepository();
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"]
+    });
+
+    connection.prepare("UPDATE builds SET status = 'succeeded' WHERE id = ?").run(build.id);
+    connection.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(build.id, "example", "1.2.3", "amd64", "/tmp/example.deb", "sha", new Date().toISOString());
+
+    expect(repository.listBuilds()[0]).toEqual(expect.objectContaining({
+      id: build.id,
+      status: "succeeded",
+      version: "1.2.3"
+    }));
 
     close();
   });
