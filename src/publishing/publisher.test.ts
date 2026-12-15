@@ -77,14 +77,21 @@ describe("RepreproPublisher", () => {
     });
     const [build] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["noble"] });
     const filePath = path.join(config.artifactsDirectory, "example.deb");
+    const toolsFilePath = path.join(config.artifactsDirectory, "example-tools.deb");
     await fs.mkdir(config.artifactsDirectory, { recursive: true });
     await fs.writeFile(filePath, "package");
+    await fs.writeFile(toolsFilePath, "tools package");
     database.connection.prepare("UPDATE builds SET status = 'succeeded' WHERE id = ?").run(build.id);
     database.connection.prepare(
       `INSERT INTO build_outputs
        (build_id, package_name, version, architecture, file_path, sha256, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(build.id, "example", "1.0", "all", filePath, "sha", new Date().toISOString());
+    database.connection.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(build.id, "example-tools", "1.0", "all", toolsFilePath, "tools-sha", new Date().toISOString());
 
     const calls: string[][] = [];
     const publisher = new RepreproPublisher(database.connection, config, {
@@ -95,7 +102,8 @@ describe("RepreproPublisher", () => {
       }
     });
     await expect(publisher.selectLatestSuccessful("noble")).resolves.toEqual([
-      expect.objectContaining({ architecture: "all", filePath })
+      expect.objectContaining({ architecture: "all", packageName: "example-tools", filePath: toolsFilePath }),
+      expect.objectContaining({ architecture: "all", packageName: "example", filePath })
     ]);
     const publicationId = repository.createPublication("noble");
     const worker = new PublicationWorker(database.connection, config, { publisher });
@@ -103,6 +111,7 @@ describe("RepreproPublisher", () => {
     expect(await worker.runOnce()).toBe(false);
 
     expect(calls).toEqual([
+      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "includedeb", "noble", toolsFilePath],
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "includedeb", "noble", filePath],
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "check"],
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "checkpool"]

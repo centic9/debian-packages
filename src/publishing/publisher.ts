@@ -83,7 +83,7 @@ export class RepreproPublisher {
 
   async selectLatestSuccessful(distribution: string): Promise<PublicationCandidate[]> {
     const rows = this.database.prepare(
-      `SELECT b.id AS build_id, p.name AS package_name, o.version, o.architecture,
+      `SELECT b.id AS build_id, o.package_name, o.version, o.architecture,
               o.file_path, b.distribution_code
        FROM builds b
        JOIN packages p ON p.id = b.package_id
