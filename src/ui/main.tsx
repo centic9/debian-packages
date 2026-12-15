@@ -101,6 +101,9 @@ export function App() {
   const latest = useMemo(() => {
     const result = new Map<string, BuildRecord>();
     for (const build of builds) {
+      if (build.status !== "succeeded") {
+        continue;
+      }
       const key = `${build.packageId}:${build.distribution}`;
       if (!result.has(key) || result.get(key)!.id < build.id) result.set(key, build);
     }
