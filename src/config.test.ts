@@ -10,6 +10,7 @@ describe("loadConfig", () => {
     expect(config.artifactsDirectory).toBe("/tmp/debian-package-build-system/artifacts");
     expect(config.repositoriesDirectory).toBe("/tmp/debian-package-build-system/repositories");
     expect(config.keepWorkspaces).toBe(true);
+    expect(config.maxBuildAttempts).toBe(1);
   });
 
   it("deduplicates configured distributions", () => {

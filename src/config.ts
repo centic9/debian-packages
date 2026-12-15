@@ -97,7 +97,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
       "REMOTE_SYNC_INTERVAL_SECONDS"
     ),
     workerLeaseSeconds: positiveInteger(environment.WORKER_LEASE_SECONDS, 1800, "WORKER_LEASE_SECONDS"),
-    maxBuildAttempts: positiveInteger(environment.MAX_BUILD_ATTEMPTS, 2, "MAX_BUILD_ATTEMPTS"),
+    maxBuildAttempts: positiveInteger(environment.MAX_BUILD_ATTEMPTS, 1, "MAX_BUILD_ATTEMPTS"),
     keepWorkspaces: booleanSetting(environment.KEEP_WORKSPACES, true, "KEEP_WORKSPACES"),
     debcraftCommand: environment.DEBCRAFT_COMMAND?.trim() || undefined,
     debcraftRepository: environment.DEBCRAFT_REPOSITORY ?? "https://github.com/ottok/debcraft.git",
