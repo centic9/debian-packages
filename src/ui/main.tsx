@@ -7,10 +7,11 @@ type PackageRecord = {
 type BuildRecord = {
   id: number; packageId: number; packageName: string; distribution: string; architecture: string;
   requestedRef: string; resolvedCommit: string | null; executor: string; status: string;
-  failureMessage: string | null; createdAt: string;
+  failureMessage: string | null; remoteRunId: string | null; createdAt: string;
 };
 type Publication = { id: number; distribution: string; status: string; createdAt: string; output: string | null };
 type Distribution = { code: string; family: string; enabled: boolean };
+type SystemSettings = Record<string, string>;
 const queueStatuses = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 const queueLabels: Record<typeof queueStatuses[number], string> = {
   queued: "Pending",
@@ -70,6 +71,7 @@ export function App() {
   const [builds, setBuilds] = useState<BuildRecord[]>([]);
   const [distributions, setDistributions] = useState<Distribution[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
+  const [settings, setSettings] = useState<SystemSettings>({});
   const [packageSearch, setPackageSearch] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [queuePage, setQueuePage] = useState(1);
@@ -78,15 +80,17 @@ export function App() {
 
   const refresh = async () => {
     try {
-      const [nextPackages, nextBuilds, nextDistributions, nextPublications] = await Promise.all([
+      const [nextPackages, nextBuilds, nextDistributions, nextPublications, nextSettings] = await Promise.all([
         request<PackageRecord[]>("api/packages"),
         request<BuildRecord[]>("api/builds"),
         request<Distribution[]>("api/distributions"),
-        request<Publication[]>("api/publications")
+        request<Publication[]>("api/publications"),
+        request<SystemSettings>("api/settings")
       ]);
       setPackages(nextPackages); setBuilds(nextBuilds);
       setDistributions(nextDistributions.filter((item) => item.enabled));
       setPublications(nextPublications);
+      setSettings(nextSettings);
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load application data");
@@ -160,6 +164,12 @@ export function App() {
       setMessage(`Publication queued for ${distribution}`); await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to queue publication"); }
   };
+  const remoteRunUrl = (build: BuildRecord): string | null => {
+    if (build.executor !== "github-actions" || !build.remoteRunId || !settings.github_repository) {
+      return null;
+    }
+    return `https://github.com/${settings.github_repository}/actions/runs/${encodeURIComponent(build.remoteRunId)}`;
+  };
 
   return <div>
     <header><h1>Debian Package Build System</h1><p className="muted">Build history, root-cause analysis, and reprepro publication.</p></header>
@@ -192,11 +202,12 @@ export function App() {
           <span>{queueLabels[status]}</span><strong>{queueCounts[status]}</strong>
         </div>)}
       </div>
-      <table><thead><tr><th>Build</th><th>Package</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Created</th><th>Log</th></tr></thead><tbody>
+      <table><thead><tr><th>Build</th><th>Package</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Created</th><th>Remote run</th><th>Log</th></tr></thead><tbody>
         {visibleQueueBuilds.map((build) => <tr key={build.id}>
           <td>#{build.id}</td><td>{build.packageName}</td><td>{build.distribution}</td>
           <td className={`status ${build.status}`}>{queueLabels[build.status as typeof queueStatuses[number]] ?? build.status}</td>
           <td>{build.executor}</td><td>{new Date(build.createdAt).toLocaleString()}</td>
+          <td>{remoteRunUrl(build) && <a href={remoteRunUrl(build)!} target="_blank" rel="noreferrer">GitHub Actions run</a>}</td>
           <td><BuildLog buildId={build.id} /></td>
         </tr>)}
       </tbody></table>
