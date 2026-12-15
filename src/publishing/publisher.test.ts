@@ -115,7 +115,7 @@ describe("RepreproPublisher", () => {
       "Origin: Custom Package Build System",
       "Label: Custom Debian Repository - noble",
       "Codename: noble",
-      "Architectures: all",
+      "Architectures: amd64",
       "Components: main",
       "Description: Packages built for noble",
       "SignWith: test-signing-key",

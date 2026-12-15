@@ -168,7 +168,11 @@ export class RepreproPublisher {
     const repositoryPath = path.join(this.config.repositoriesDirectory, "debian", distribution);
     const configDirectory = path.join(repositoryPath, "conf");
     await fs.mkdir(configDirectory, { recursive: true });
-    const architectures = [...new Set(candidates.map((candidate) => candidate.architecture))];
+    const architectures = [...new Set(
+      candidates
+        .map((candidate) => candidate.architecture)
+        .filter((architecture) => architecture !== "all")
+    )];
     await fs.writeFile(
       path.join(configDirectory, "distributions"),
       [
