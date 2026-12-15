@@ -12,6 +12,7 @@ describe("loadConfig", () => {
     expect(config.keepWorkspaces).toBe(true);
     expect(config.maxBuildAttempts).toBe(1);
     expect(config.logLevel).toBe("warn");
+    expect(config.repreproSignWith).toBe("");
   });
 
   it("deduplicates configured distributions", () => {
@@ -31,5 +32,10 @@ describe("loadConfig", () => {
     expect(loadConfig({ KEEP_WORKSPACES: "false" }).keepWorkspaces).toBe(false);
     expect(loadConfig({ KEEP_WORKSPACES: "yes" }).keepWorkspaces).toBe(true);
     expect(() => loadConfig({ KEEP_WORKSPACES: "sometimes" })).toThrow("KEEP_WORKSPACES must be a boolean");
+  });
+
+  it("reads the reprepro signing key from the environment", () => {
+    expect(loadConfig({ REPREPRO_SIGN_WITH: "test-signing-key" }).repreproSignWith)
+      .toBe("test-signing-key");
   });
 });

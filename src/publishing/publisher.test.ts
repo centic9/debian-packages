@@ -62,7 +62,10 @@ describe("RepreproPublisher", () => {
 
   it("creates the global repository layout and runs reprepro checks", async () => {
     const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "publisher-"));
-    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const config = loadConfig({
+      DATA_DIR: dataDirectory,
+      REPREPRO_SIGN_WITH: "test-signing-key"
+    });
     const database = openDatabase(":memory:");
     initializeDomain(database.connection, config);
     const repository = new DomainRepository(database.connection, config);
@@ -81,7 +84,7 @@ describe("RepreproPublisher", () => {
       `INSERT INTO build_outputs
        (build_id, package_name, version, architecture, file_path, sha256, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(build.id, "example", "1.0", "amd64", filePath, "sha", new Date().toISOString());
+    ).run(build.id, "example", "1.0", "all", filePath, "sha", new Date().toISOString());
 
     const calls: string[][] = [];
     const publisher = new RepreproPublisher(database.connection, config, {
@@ -91,6 +94,9 @@ describe("RepreproPublisher", () => {
         return { stdout: "ok", stderr: "", exitCode: 0 };
       }
     });
+    await expect(publisher.selectLatestSuccessful("noble")).resolves.toEqual([
+      expect.objectContaining({ architecture: "all", filePath })
+    ]);
     const publicationId = repository.createPublication("noble");
     const worker = new PublicationWorker(database.connection, config, { publisher });
     expect(await worker.runOnce()).toBe(true);
@@ -101,10 +107,20 @@ describe("RepreproPublisher", () => {
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "check"],
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "checkpool"]
     ]);
-    expect(await fs.readFile(
+    const distributionConfig = await fs.readFile(
       path.join(config.repositoriesDirectory, "debian", "noble", "conf", "distributions"),
       "utf8"
-    )).toContain("Codename: noble");
+    );
+    expect(distributionConfig).toBe([
+      "Origin: Custom Package Build System",
+      "Label: Custom Debian Repository - noble",
+      "Codename: noble",
+      "Architectures: all",
+      "Components: main",
+      "Description: Packages built for noble",
+      "SignWith: test-signing-key",
+      ""
+    ].join("\n"));
     expect(database.connection.prepare("SELECT status FROM publishes WHERE id = ?").get(publicationId))
       .toEqual({ status: "succeeded" });
 

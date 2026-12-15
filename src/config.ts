@@ -27,6 +27,7 @@ export interface AppConfig {
   debcraftCommand: string | undefined;
   debcraftRepository: string;
   debcraftRef: string;
+  repreproSignWith: string;
   githubToken: string | undefined;
   githubRepository: string;
   githubWorkflow: string;
@@ -102,6 +103,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     debcraftCommand: environment.DEBCRAFT_COMMAND?.trim() || undefined,
     debcraftRepository: environment.DEBCRAFT_REPOSITORY ?? "https://github.com/ottok/debcraft.git",
     debcraftRef: environment.DEBCRAFT_REF ?? "debian/0.9.5",
+    repreproSignWith: environment.REPREPRO_SIGN_WITH?.trim() ?? "",
     githubToken: environment.GITHUB_TOKEN?.trim() || undefined,
     githubRepository: environment.GITHUB_REPOSITORY ?? "centic9/debian-packages",
     githubWorkflow: environment.GITHUB_WORKFLOW ?? "debian-package-debcraft-service.yml",

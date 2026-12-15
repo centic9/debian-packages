@@ -172,12 +172,13 @@ export class RepreproPublisher {
     await fs.writeFile(
       path.join(configDirectory, "distributions"),
       [
-        `Origin: Debian Package Build System`,
-        `Label: Debian Package Build System`,
+        `Origin: Custom Package Build System`,
+        `Label: Custom Debian Repository - ${distribution}`,
         `Codename: ${distribution}`,
         `Architectures: ${architectures.length > 0 ? architectures.join(" ") : "amd64"}`,
         "Components: main",
         `Description: Packages built for ${distribution}`,
+        ...(this.config.repreproSignWith ? [`SignWith: ${this.config.repreproSignWith}`] : []),
         ""
       ].join("\n"),
       "utf8"

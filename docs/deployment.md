@@ -7,7 +7,9 @@ to `/opt/debian-packages` on a host with Node.js 22 or newer, `git`, `dpkg`,
 Create a dedicated `debian-package-build` user and an environment file at
 `/etc/debian-package-build-system.env`. At minimum, set `DATA_DIR`,
 `GITHUB_TOKEN` (when GitHub Actions execution is enabled), and
-`GITHUB_REPOSITORY`. Workspaces are retained by default for debugging; set
+`GITHUB_REPOSITORY`. Set `REPREPRO_SIGN_WITH` to the GPG key ID used to sign
+published repository metadata; it is empty by default. Workspaces are retained
+by default for debugging; set
 `KEEP_WORKSPACES=false` when automatic cleanup is preferred. Keep the file
 readable only by the service user.
 
