@@ -11,3 +11,4 @@ Future requirements which are not done in the first iteration
 * LLM-based to analyze build-log for failed builds and suggest necessary fixes
 * Analyze all build-failures at https://github.com/centic9/debian-packages/actions and add build-log analysis rules for them
 * Make global settings configurable in the UI
+* Add a 2nd type of local worker which uses sbuild instead of debcraft. Make it visible in the UI 
