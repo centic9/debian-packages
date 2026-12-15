@@ -21,6 +21,7 @@ const queueLabels: Record<typeof queueStatuses[number], string> = {
   cancelled: "Cancelled"
 };
 const QUEUE_PAGE_SIZE = 10;
+const PUBLICATION_PAGE_SIZE = 3;
 
 function BuildLog({ buildId }: { buildId: number }) {
   const [log, setLog] = useState<string | null>(null);
@@ -75,6 +76,7 @@ export function App() {
   const [packageSearch, setPackageSearch] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [queuePage, setQueuePage] = useState(1);
+  const [publicationPage, setPublicationPage] = useState(1);
   const [rebuilding, setRebuilding] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -129,6 +131,14 @@ export function App() {
   useEffect(() => {
     setQueuePage((current) => Math.min(current, queuePageCount));
   }, [queuePageCount]);
+  const publicationPageCount = Math.max(1, Math.ceil(publications.length / PUBLICATION_PAGE_SIZE));
+  const visiblePublications = publications.slice(
+    (publicationPage - 1) * PUBLICATION_PAGE_SIZE,
+    publicationPage * PUBLICATION_PAGE_SIZE
+  );
+  useEffect(() => {
+    setPublicationPage((current) => Math.min(current, publicationPageCount));
+  }, [publicationPageCount]);
 
   const createPackage = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -279,7 +289,7 @@ export function App() {
     </tbody></table></section>}
     <section><h2>Publications</h2><div className="checks">{distributions.map((item) => <button key={item.code} onClick={() => void publish(item.code)}>Publish {item.code}</button>)}</div>
       {publications.length > 0 && <table><thead><tr><th>Distribution</th><th>Status</th><th>Created</th><th>Details</th></tr></thead><tbody>
-        {publications.map((publication) => <tr key={publication.id}>
+        {visiblePublications.map((publication) => <tr key={publication.id}>
           <td>{publication.distribution}</td>
           <td className={`status ${publication.status}`}>{publication.status}</td>
           <td>{new Date(publication.createdAt).toLocaleString()}</td>
@@ -289,6 +299,25 @@ export function App() {
           </details> : <span className="muted">No output recorded</span>}</td>
         </tr>)}
       </tbody></table>}
+      {publications.length > PUBLICATION_PAGE_SIZE && <nav className="pagination" aria-label="Publication pages">
+        <button
+          className="secondary"
+          type="button"
+          disabled={publicationPage === 1}
+          onClick={() => setPublicationPage((current) => Math.max(1, current - 1))}
+        >
+          Previous
+        </button>
+        <span>Page {publicationPage} of {publicationPageCount}</span>
+        <button
+          className="secondary"
+          type="button"
+          disabled={publicationPage === publicationPageCount}
+          onClick={() => setPublicationPage((current) => Math.min(publicationPageCount, current + 1))}
+        >
+          Next
+        </button>
+      </nav>}
     </section>
     <section><h2>Register package</h2><form onSubmit={createPackage} className="grid">
       <label>Name<input name="name" required /></label>
