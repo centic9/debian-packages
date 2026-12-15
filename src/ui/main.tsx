@@ -75,6 +75,7 @@ export function App() {
   const [packageSearch, setPackageSearch] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [queuePage, setQueuePage] = useState(1);
+  const [rebuilding, setRebuilding] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -158,6 +159,28 @@ export function App() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to queue build"); }
   };
 
+  const rebuild = async (packageId: number, distribution: string, architecture: string) => {
+    const key = `${packageId}:${distribution}`;
+    setRebuilding(key);
+    try {
+      await request("api/builds", {
+        method: "POST",
+        body: JSON.stringify({
+          packageId,
+          distributions: [distribution],
+          architecture,
+          executor: "github-actions"
+        })
+      });
+      setMessage(`Rebuild queued for ${distribution} via GitHub Actions`);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to queue rebuild");
+    } finally {
+      setRebuilding(null);
+    }
+  };
+
   const publish = async (distribution: string) => {
     try {
       await request("api/publications", { method: "POST", body: JSON.stringify({ distribution })});
@@ -234,8 +257,21 @@ export function App() {
     </section>
     <section><h2>Packages</h2><table><thead><tr><th>Package</th><th>Source</th>{distributions.map((item) => <th key={item.code}>{item.code}</th>)}<th>Actions</th></tr></thead><tbody>
       {packages.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><br /><span className="muted">{item.ref}</span></td><td>{item.provider}:{item.repository}</td>{distributions.map((distribution) => {
-        const build = latest.get(`${item.id}:${distribution}`);
-        return <td key={distribution}>{build ? <span className={`status ${build.status}`}>{build.status}</span> : <span className="muted">—</span>}</td>;
+        const build = latest.get(`${item.id}:${distribution.code}`);
+        const rebuildKey = `${item.id}:${distribution.code}`;
+        return <td key={distribution.code}><div className="distribution-cell">
+          {build ? <span className={`status ${build.status}`}>{build.status}</span> : <span className="muted">—</span>}
+          <button
+            className="secondary rebuild-button"
+            type="button"
+            title={`Rebuild ${item.name} for ${distribution.code} via GitHub Actions`}
+            aria-label={`Rebuild ${item.name} for ${distribution.code} via GitHub Actions`}
+            disabled={rebuilding === rebuildKey}
+            onClick={() => void rebuild(item.id, distribution.code, build?.architecture ?? "amd64")}
+          >
+            ↻
+          </button>
+        </div></td>;
       })}<td><button className="secondary" onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? "Hide history" : "Build history"}</button></td></tr>)}
     </tbody></table></section>
     {expanded !== null && <section><h2>Build history: {packages.find((item) => item.id === expanded)?.name}</h2><table><thead><tr><th>ID</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Commit</th><th>Log</th></tr></thead><tbody>
