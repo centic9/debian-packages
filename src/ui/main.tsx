@@ -211,6 +211,8 @@ export function App() {
     }
     return `https://github.com/${settings.github_repository}/actions/runs/${encodeURIComponent(build.remoteRunId)}`;
   };
+  const failureUrl = (build: BuildRecord): string =>
+    remoteRunUrl(build) ?? `api/builds/${build.id}/log`;
 
   return <div>
     <header><h1>Debian Package Build System</h1><p className="muted">Build history, root-cause analysis, and reprepro publication.</p></header>
@@ -282,7 +284,14 @@ export function App() {
           {build
             ? <span className="status succeeded package-version">{build.version ?? "Succeeded"}</span>
             : latestAttempt?.status === "failed"
-              ? <span className="status failed">Failed</span>
+              ? <a
+                className="status failed"
+                href={failureUrl(latestAttempt)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Failed
+              </a>
               : <span className="muted">—</span>}
           <button
             className="secondary rebuild-button"
