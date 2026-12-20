@@ -231,7 +231,7 @@ export function App() {
             {packages.map((item) => <option key={item.id} value={item.name}>{item.provider}:{item.repository}</option>)}
           </datalist>
         </label>
-        <label>Executor<select name="executor" defaultValue="local"><option value="local">Local worker</option><option value="github-actions">GitHub Actions</option></select></label>
+        <label>Executor<select name="executor" defaultValue="local"><option value="local">Local worker (debcraft)</option><option value="sbuild">Local worker (sbuild)</option><option value="github-actions">GitHub Actions</option></select></label>
         <label>Architecture<input name="architecture" defaultValue="amd64" /></label>
       </div>
       <p>Distributions</p><div className="checks">{distributions.map((item) => <label key={item.code}><input type="checkbox" name="distribution" value={item.code} defaultChecked />{item.code}</label>)}</div>

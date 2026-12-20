@@ -41,6 +41,8 @@ export interface BuildRecord {
   updatedAt: string;
 }
 
+export type BuildExecutor = "local" | "sbuild" | "github-actions";
+
 export interface BuildWorkItem extends BuildRecord {
   provider: SourceProvider;
   repository: string;
@@ -51,7 +53,7 @@ export interface BuildInput {
   packageId: number;
   distributions?: string[];
   architecture?: string;
-  executor?: "local" | "github-actions";
+  executor?: BuildExecutor;
   debcraftRef?: string;
 }
 
@@ -175,8 +177,8 @@ export class DomainRepository {
     if (!/^[a-z0-9][a-z0-9+.-]*$/.test(architecture)) {
       throw new DomainError(400, "Architecture must be a valid Debian architecture");
     }
-    if (executor !== "local" && executor !== "github-actions") {
-      throw new DomainError(400, "Executor must be local or github-actions");
+    if (executor !== "local" && executor !== "sbuild" && executor !== "github-actions") {
+      throw new DomainError(400, "Executor must be local, sbuild, or github-actions");
     }
     const requestedDistributions = input.distributions ?? this.config.supportedDistributions;
     const supported = new Set(this.config.supportedDistributions);

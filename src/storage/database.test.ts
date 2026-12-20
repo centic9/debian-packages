@@ -28,7 +28,8 @@ describe("openDatabase", () => {
       { version: 3 },
       { version: 4 },
       { version: 5 },
-      { version: 6 }
+      { version: 6 },
+      { version: 7 }
     ]);
     expect(database.connection.prepare("SELECT COUNT(*) AS count FROM packages").get()).toEqual({ count: 24 });
     expect(database.connection.prepare(

@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS builds (
   requested_ref TEXT NOT NULL,
   resolved_commit TEXT,
   debcraft_ref TEXT,
-  executor TEXT NOT NULL CHECK (executor IN ('local', 'github-actions')),
+  executor TEXT NOT NULL CHECK (executor IN ('local', 'sbuild', 'github-actions')),
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
   remote_run_id TEXT,
   created_at TEXT NOT NULL,

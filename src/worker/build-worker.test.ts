@@ -208,4 +208,51 @@ describe("BuildWorker", () => {
 
     database.close();
   });
+
+  it("routes sbuild builds to the sbuild executor", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "build-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["trixie"],
+      executor: "sbuild"
+    });
+    let sbuildCalled = false;
+    const worker = new BuildWorker(database.connection, config, {
+      executor: {
+        execute: async () => {
+          throw new Error("debcraft executor should not be used");
+        }
+      },
+      sbuildExecutor: {
+        execute: async (request) => {
+          sbuildCalled = true;
+          const packagePath = path.join(request.workspace, "example_1.0_amd64.deb");
+          await fs.writeFile(packagePath, "fake debian package");
+          return {
+            resolvedCommit: "0123456789abcdef0123456789abcdef01234567",
+            packageFiles: [packagePath],
+            log: "sbuild completed"
+          };
+        }
+      },
+      metadataReader: new FakeMetadataReader(),
+      workerId: "test-worker"
+    });
+
+    expect(await worker.runOnce()).toBe(true);
+    expect(sbuildCalled).toBe(true);
+    expect(repository.getBuild(build.id).status).toBe("succeeded");
+
+    database.close();
+  });
 });

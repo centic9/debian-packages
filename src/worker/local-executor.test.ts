@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
 import type { BuildWorkItem } from "../domain/repository.js";
 import type { CommandResult } from "./command.js";
-import { LocalDebcraftExecutor } from "./local-executor.js";
+import { LocalDebcraftExecutor, LocalSbuildExecutor } from "./local-executor.js";
 
 describe("LocalDebcraftExecutor", () => {
   it("fetches all tags and checks out remote branches as local branches", async () => {
@@ -105,5 +105,66 @@ describe("LocalDebcraftExecutor", () => {
     expect(result.log).toContain("Package commit: 0123456789abcdef0123456789abcdef01234567");
     expect(result.log).toContain("Debcraft commit: 0123456789abcdef0123456789abcdef01234567");
     expect(streamed.join("")).toContain("./debcraft.sh build");
+  });
+});
+
+describe("LocalSbuildExecutor", () => {
+  it("checks out the source and runs sbuild for the requested distribution", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "sbuild-executor-"));
+    const workspace = path.join(dataDirectory, "workspace");
+    const calls: Array<{ command: string; args: string[]; cwd?: string }> = [];
+    const command = async (
+      commandName: string,
+      args: string[],
+      options?: { cwd?: string; onOutput?: (chunk: string) => void }
+    ): Promise<CommandResult> => {
+      calls.push({ command: commandName, args, cwd: options?.cwd });
+      options?.onOutput?.(`${commandName} ${args.join(" ")}\n`);
+      if (commandName === "git" && args[0] === "clone") {
+        await fs.mkdir(args[args.length - 1], { recursive: true });
+      }
+      if (commandName === "sbuild") {
+        await fs.writeFile(path.join(workspace, "example_1.0_amd64.deb"), "package");
+      }
+      return {
+        stdout: commandName === "git" && args[0] === "rev-parse"
+          ? "0123456789abcdef0123456789abcdef01234567\n"
+          : "",
+        stderr: "",
+        exitCode: 0
+      };
+    };
+    const build: BuildWorkItem = {
+      id: 1,
+      packageId: 1,
+      packageName: "example",
+      provider: "github",
+      repository: "owner/example",
+      sourceRef: "main",
+      distribution: "trixie",
+      architecture: "amd64",
+      requestedRef: "main",
+      resolvedCommit: null,
+      debcraftRef: null,
+      executor: "sbuild",
+      status: "queued",
+      version: null,
+      failureMessage: null,
+      remoteRunId: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const executor = new LocalSbuildExecutor(command);
+
+    const result = await executor.execute({ build, workspace });
+
+    expect(calls).toContainEqual({
+      command: "sbuild",
+      args: ["-d", "trixie"],
+      cwd: path.join(workspace, "source")
+    });
+    expect(result.packageFiles).toEqual([path.join(workspace, "example_1.0_amd64.deb")]);
+    expect(result.resolvedCommit).toBe("0123456789abcdef0123456789abcdef01234567");
+    expect(result.log).toContain("$ sbuild -d trixie");
   });
 });

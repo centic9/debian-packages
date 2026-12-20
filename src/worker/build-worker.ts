@@ -7,6 +7,7 @@ import { DomainRepository, type BuildWorkItem } from "../domain/repository.js";
 import { ensureStorageDirectories } from "../storage/filesystem.js";
 import {
   LocalDebcraftExecutor,
+  LocalSbuildExecutor,
   type BuildExecutionResult,
   type LocalBuildExecutor
 } from "./local-executor.js";
@@ -18,6 +19,7 @@ import {
 
 export interface BuildWorkerOptions {
   executor?: LocalBuildExecutor;
+  sbuildExecutor?: LocalBuildExecutor;
   metadataReader?: PackageMetadataReader;
   workerId?: string;
   now?: () => Date;
@@ -26,6 +28,7 @@ export interface BuildWorkerOptions {
 export class BuildWorker {
   private readonly repository: DomainRepository;
   private readonly executor: LocalBuildExecutor;
+  private readonly sbuildExecutor: LocalBuildExecutor;
   private readonly metadataReader: PackageMetadataReader;
   private readonly workerId: string;
   private readonly now: () => Date;
@@ -37,6 +40,7 @@ export class BuildWorker {
   ) {
     this.repository = new DomainRepository(database, config);
     this.executor = options.executor ?? new LocalDebcraftExecutor(config);
+    this.sbuildExecutor = options.sbuildExecutor ?? new LocalSbuildExecutor();
     this.metadataReader = options.metadataReader ?? new DpkgPackageMetadataReader();
     this.workerId = options.workerId ?? `worker-${process.pid}`;
     this.now = options.now ?? (() => new Date());
@@ -57,7 +61,7 @@ export class BuildWorker {
     await liveLog.open();
 
     try {
-      const result = await this.executor.execute({
+      const result = await this.executorFor(build.executor).execute({
         build,
         workspace,
         onOutput: (chunk) => liveLog.append(chunk)
@@ -93,7 +97,7 @@ export class BuildWorker {
                 b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
                 b.executor, b.status, b.failure_message, b.remote_run_id, b.created_at, b.updated_at, b.attempts
          FROM builds b JOIN packages p ON p.id = b.package_id
-         WHERE b.status = 'queued' AND b.executor = 'local'
+         WHERE b.status = 'queued' AND b.executor IN ('local', 'sbuild')
          ORDER BY b.created_at, b.id LIMIT 1`
       ).get() as unknown as ClaimRow | undefined;
       if (!row) {
@@ -149,6 +153,10 @@ export class BuildWorker {
         "worker lease expired"
       );
     }
+  }
+
+  private executorFor(executor: string): LocalBuildExecutor {
+    return executor === "sbuild" ? this.sbuildExecutor : this.executor;
   }
 
   private async completeBuild(

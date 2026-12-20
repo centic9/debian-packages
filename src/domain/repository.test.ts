@@ -76,6 +76,24 @@ describe("DomainRepository", () => {
     close();
   });
 
+  it("accepts sbuild as a local executor", () => {
+    const { repository, close } = createRepository();
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+
+    expect(repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["trixie"],
+      executor: "sbuild"
+    })[0].executor).toBe("sbuild");
+
+    close();
+  });
+
   it("includes the first built package version in build records", () => {
     const { repository, connection, close } = createRepository();
     const packageRecord = repository.createPackage({

@@ -2,7 +2,7 @@
 
 Build the application with `npm ci && npm run build`, then copy the repository
 to `/opt/debian-packages` on a host with Node.js 22 or newer, `git`, `dpkg`,
-`reprepro`, and the debcraft runtime dependencies installed.
+`reprepro`, and the debcraft and sbuild runtime dependencies installed.
 
 Create a dedicated `debian-package-build` user and an environment file at
 `/etc/debian-package-build-system.env`. At minimum, set `DATA_DIR`,

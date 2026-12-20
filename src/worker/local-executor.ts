@@ -34,32 +34,20 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
   }
 
   async execute(request: BuildExecutionRequest): Promise<BuildExecutionResult> {
-    const sourceDirectory = path.join(request.workspace, "source");
     const releaseDirectory = path.join(request.workspace, "release");
-    const source = getSourceProvider(request.build.provider);
     const log: string[] = [];
 
     await fs.mkdir(releaseDirectory, { recursive: true });
-    await this.runAndLog(
-      log,
-      request.onOutput,
-      "git",
-      ["clone", "--progress", source.cloneUrl(request.build.repository), sourceDirectory]
+    const { sourceDirectory, resolvedCommit } = await checkoutSource(
+      this.command,
+      request,
+      log
     );
-    await this.runAndLog(log, request.onOutput, "git", ["fetch", "--tags", "--progress", "origin"], sourceDirectory);
-    await this.checkoutSource(log, request.onOutput, request.build.sourceRef, sourceDirectory);
-    const resolvedCommit = (await this.runAndLog(
-      log,
-      request.onOutput,
-      "git",
-      ["rev-parse", "HEAD"],
-      sourceDirectory
-    )).stdout.trim();
-    log.push(`Package commit: ${resolvedCommit}`);
 
     const debcraft = await this.toolProvider.prepare(request.workspace, request.build.debcraftRef);
     if (debcraft.checkoutDirectory) {
-      const debcraftCommit = (await this.runAndLog(
+      const debcraftCommit = (await runAndLog(
+        this.command,
         log,
         request.onOutput,
         "git",
@@ -68,7 +56,8 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
       )).stdout.trim();
       log.push(`Debcraft commit: ${debcraftCommit}`);
     }
-    await this.runAndLog(
+    await runAndLog(
+      this.command,
       log,
       request.onOutput,
       debcraft.command,
@@ -96,61 +85,131 @@ export class LocalDebcraftExecutor implements LocalBuildExecutor {
     };
   }
 
-  private async runAndLog(
-    log: string[],
-    onOutput: ((chunk: string) => void) | undefined,
-    command: string,
-    args: string[],
-    cwd?: string
-  ): Promise<CommandResult> {
-    const append = (chunk: string): void => {
-      log.push(chunk);
-      onOutput?.(chunk);
-    };
-    append(`$ ${command} ${args.join(" ")}\n`);
-    let streamed = false;
-    try {
-      const result = await this.command(command, args, {
-        cwd,
-        onOutput: (chunk) => {
-          streamed = true;
-          append(chunk);
-        }
-      });
-      if (!streamed) {
-        append(result.stdout);
-        append(result.stderr);
-      }
-      return result;
-    } catch (error) {
-      if (!streamed && error instanceof Error && "stdout" in error && "stderr" in error) {
-        const commandError = error as { stdout: string; stderr: string };
-        append(commandError.stdout);
-        append(commandError.stderr);
-      }
-      throw error;
-    }
+}
+
+export class LocalSbuildExecutor implements LocalBuildExecutor {
+  private readonly command: typeof runCommand;
+
+  constructor(
+    commandRunner: typeof runCommand = runCommand
+  ) {
+    this.command = commandRunner;
   }
 
-  private async checkoutSource(
-    log: string[],
-    onOutput: ((chunk: string) => void) | undefined,
-    sourceRef: string,
-    sourceDirectory: string
-  ): Promise<void> {
-    const remoteRef = `refs/remotes/origin/${sourceRef}`;
-    let checkoutRef = sourceRef;
-    try {
-      await this.runAndLog(log, onOutput, "git", ["rev-parse", "--verify", `${remoteRef}^{commit}`], sourceDirectory);
-      checkoutRef = remoteRef;
-    } catch {
-      log.push(`Remote branch ${sourceRef} was not found; checking out ${sourceRef} directly`);
+  async execute(request: BuildExecutionRequest): Promise<BuildExecutionResult> {
+    const log: string[] = [];
+    const { sourceDirectory, resolvedCommit } = await checkoutSource(
+      this.command,
+      request,
+      log
+    );
+
+    await runAndLog(
+      this.command,
+      log,
+      request.onOutput,
+      "sbuild",
+      ["-d", request.build.distribution],
+      sourceDirectory
+    );
+
+    const packageFiles = await findDebianPackages(request.workspace);
+    if (packageFiles.length === 0) {
+      throw new Error("sbuild completed without producing a .deb file");
     }
-    if (checkoutRef === remoteRef) {
-      await this.runAndLog(log, onOutput, "git", ["checkout", "-B", sourceRef, checkoutRef], sourceDirectory);
-    } else {
-      await this.runAndLog(log, onOutput, "git", ["checkout", checkoutRef], sourceDirectory);
+
+    return {
+      resolvedCommit,
+      packageFiles,
+      log: log.join("\n")
+    };
+  }
+}
+
+async function checkoutSource(
+  command: typeof runCommand,
+  request: BuildExecutionRequest,
+  log: string[]
+): Promise<{ sourceDirectory: string; resolvedCommit: string }> {
+  const sourceDirectory = path.join(request.workspace, "source");
+  const source = getSourceProvider(request.build.provider);
+  await runAndLog(
+    command,
+    log,
+    request.onOutput,
+    "git",
+    ["clone", "--progress", source.cloneUrl(request.build.repository), sourceDirectory]
+  );
+  await runAndLog(command, log, request.onOutput, "git", ["fetch", "--tags", "--progress", "origin"], sourceDirectory);
+  await checkoutRepository(command, log, request.onOutput, request.build.sourceRef, sourceDirectory);
+  const resolvedCommit = (await runAndLog(
+    command,
+    log,
+    request.onOutput,
+    "git",
+    ["rev-parse", "HEAD"],
+    sourceDirectory
+  )).stdout.trim();
+  log.push(`Package commit: ${resolvedCommit}`);
+  return { sourceDirectory, resolvedCommit };
+}
+
+async function checkoutRepository(
+  command: typeof runCommand,
+  log: string[],
+  onOutput: ((chunk: string) => void) | undefined,
+  sourceRef: string,
+  sourceDirectory: string
+): Promise<void> {
+  const remoteRef = `refs/remotes/origin/${sourceRef}`;
+  let checkoutRef = sourceRef;
+  try {
+    await runAndLog(command, log, onOutput, "git", ["rev-parse", "--verify", `${remoteRef}^{commit}`], sourceDirectory);
+    checkoutRef = remoteRef;
+  } catch {
+    log.push(`Remote branch ${sourceRef} was not found; checking out ${sourceRef} directly`);
+  }
+  if (checkoutRef === remoteRef) {
+    await runAndLog(command, log, onOutput, "git", ["checkout", "-B", sourceRef, checkoutRef], sourceDirectory);
+  } else {
+    await runAndLog(command, log, onOutput, "git", ["checkout", checkoutRef], sourceDirectory);
+  }
+}
+
+async function runAndLog(
+  commandRunner: typeof runCommand,
+  log: string[],
+  onOutput: ((chunk: string) => void) | undefined,
+  command: string,
+  args: string[],
+  cwd?: string
+): Promise<CommandResult> {
+  const append = (chunk: string): void => {
+    log.push(chunk);
+    onOutput?.(chunk);
+  };
+  append(`$ ${command} ${args.join(" ")}\n`);
+  let streamed = false;
+  try {
+    const result = await commandRunner(command, args, {
+      cwd,
+      onOutput: (chunk) => {
+        streamed = true;
+        append(chunk);
+      }
+    });
+    if (!streamed) {
+      append(result.stdout);
+      append(result.stderr);
     }
+    return result;
+  } catch (error) {
+    if (!streamed && error instanceof Error && "stdout" in error && "stderr" in error) {
+      const commandError = error as { stdout: string; stderr: string };
+      append(commandError.stdout);
+      append(commandError.stderr);
+    }
+    throw error;
   }
 }
 
