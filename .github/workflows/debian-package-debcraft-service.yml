@@ -89,11 +89,15 @@ jobs:
           ref: ${{ inputs.debcraft_ref }}
 
       - name: Install required software
-        run: sudo apt install -y make podman
+        run: sudo apt install -y make podman devscripts
 
       - name: Install debcraft
         working-directory: debcraft
         run: make install-local
+
+      - name: Fetch orig-tarball
+        working-directory: repo
+        run: uscan --download-current-version
 
       - name: Run build
         working-directory: repo

@@ -22,12 +22,11 @@ on:
         description: Allows to test with a different version of the Debcraft tool
         required: false
         # https://github.com/ottok/debcraft
-        default: 'ottok/debcraft'
+        default: centic9/debcraft
       debcraft_ref:
         description: Allows to test with a different version of the Debcraft tool
         required: false
-        # latest version does not work on older distributions: default: 'debian/1.0.0_bpo13+1', see https://salsa.debian.org/centic/debcraft/-/work_items/1
-        default: 'debian/0.9.5'
+        default: main
 
 jobs:
   build-debs:
@@ -84,11 +83,15 @@ jobs:
           ref: ${{ github.event.inputs.debcraft_ref }}
 
       - name: install required software
-        run: sudo apt install -y make podman
+        run: sudo apt install -y make podman devscripts
 
       - name: install debcraft
         working-directory: debcraft
         run: make install-local
+
+      - name: Fetch orig-tarball
+        working-directory: repo
+        run: uscan --download-current-version
 
       - name: run build
         working-directory: repo
