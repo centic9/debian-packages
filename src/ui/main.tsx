@@ -292,6 +292,15 @@ export function App() {
               >
                 Failed
               </a>
+              : latestAttempt?.status === "queued" || latestAttempt?.status === "running"
+                ? <a
+                  className={`status ${latestAttempt.status}`}
+                  href={failureUrl(latestAttempt)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {latestAttempt.status === "queued" ? "Pending" : "Building"}
+                </a>
               : <span className="muted">—</span>}
           <button
             className="secondary rebuild-button"
