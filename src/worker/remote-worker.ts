@@ -43,6 +43,7 @@ export class RemoteBuildWorker {
 
   async runOnce(): Promise<boolean> {
     await ensureStorageDirectories(this.config);
+    this.recoverExpiredRemoteBuilds();
     const queued = this.claimQueuedBuild();
     if (queued) {
       await this.dispatch(queued);
@@ -55,6 +56,32 @@ export class RemoteBuildWorker {
     }
     await this.synchronize(active);
     return true;
+  }
+
+  private recoverExpiredRemoteBuilds(): void {
+    const now = this.now().toISOString();
+    const staleBuilds = this.database.prepare(
+      `SELECT id FROM builds
+       WHERE status = 'failed' AND executor = 'github-actions'
+         AND failure_message = 'Worker lease expired'
+         AND remote_status IN ('dispatching', 'dispatched', 'running')
+         AND remote_dispatched_at IS NOT NULL`
+    ).all() as Array<{ id: number }>;
+    if (staleBuilds.length === 0) {
+      return;
+    }
+    this.database.prepare(
+      `UPDATE builds
+       SET status = 'running', claimed_by = ?, claimed_at = ?, updated_at = ?,
+           failure_message = NULL
+       WHERE status = 'failed' AND executor = 'github-actions'
+         AND failure_message = 'Worker lease expired'
+         AND remote_status IN ('dispatching', 'dispatched', 'running')
+         AND remote_dispatched_at IS NOT NULL`
+    ).run(this.workerId, now, now);
+    for (const build of staleBuilds) {
+      logBuildState("remote-worker", build.id, "failed", "running", "recovering remote dispatch");
+    }
   }
 
   async synchronizeBuild(buildId: number): Promise<void> {
@@ -86,7 +113,7 @@ export class RemoteBuildWorker {
         `UPDATE builds
          SET status = 'running', attempts = attempts + 1, claimed_by = ?, claimed_at = ?,
              started_at = ?, updated_at = ?, remote_status = 'dispatching',
-             failure_message = NULL, log_path = ?
+             failure_message = NULL, log_path = ?, remote_dispatched_at = ?
          WHERE id = ? AND status = 'queued'`
       ).run(
         this.workerId,
@@ -94,6 +121,7 @@ export class RemoteBuildWorker {
         now,
         now,
         path.join(this.config.logsDirectory, `build-${row.id}.log`),
+        now,
         row.id
       );
       this.database.exec("COMMIT");
@@ -112,7 +140,12 @@ export class RemoteBuildWorker {
       this.database.prepare(
         `UPDATE builds SET remote_dispatched_at = ?, remote_run_id = ?, remote_status = 'dispatched',
          updated_at = ? WHERE id = ?`
-      ).run(dispatched.dispatchedAt, dispatched.runId ?? null, this.now().toISOString(), build.id);
+      ).run(
+        dispatched.dispatchedAt,
+        dispatched.runId === undefined ? null : String(dispatched.runId),
+        this.now().toISOString(),
+        build.id
+      );
       await fs.writeFile(logPath, `Dispatched GitHub Actions build for ${build.id}\n`, "utf8");
       logBuildState("remote-worker", build.id, "dispatching", "dispatched");
     } catch (error: unknown) {

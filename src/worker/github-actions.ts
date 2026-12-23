@@ -27,11 +27,15 @@ interface GitHubRun {
   created_at: string;
 }
 
+const RUN_LOOKUP_ATTEMPTS = 10;
+const RUN_LOOKUP_DELAY_MS = 1_000;
+
 export class GitHubActionsClient implements RemoteBuildClient {
   constructor(
     private readonly config: AppConfig,
     private readonly fetcher: typeof fetch = fetch,
-    private readonly command = runCommand
+    private readonly command = runCommand,
+    private readonly sleep: (milliseconds: number) => Promise<void> = delay
   ) {}
 
   async dispatch(build: BuildWorkItem): Promise<{ dispatchedAt: string; runId?: number }> {
@@ -55,7 +59,10 @@ export class GitHubActionsClient implements RemoteBuildClient {
         })
       }
     );
-    return { dispatchedAt };
+    return {
+      dispatchedAt,
+      runId: await this.findRunWithRetry(build, dispatchedAt)
+    };
   }
 
   async findRun(build: BuildWorkItem, dispatchedAt: string): Promise<number | undefined> {
@@ -64,9 +71,31 @@ export class GitHubActionsClient implements RemoteBuildClient {
     );
     const lowerBound = new Date(dispatchedAt).getTime() - 120_000;
     return payload.workflow_runs
-      .filter((run) => (run.name ?? "").includes(`build-${build.id}`))
+      .filter((run) => (run.name ?? "").includes(`build-${build.id} -`))
       .filter((run) => new Date(run.created_at).getTime() >= lowerBound)
       .sort((left, right) => right.id - left.id)[0]?.id;
+  }
+
+  private async findRunWithRetry(
+    build: BuildWorkItem,
+    dispatchedAt: string
+  ): Promise<number | undefined> {
+    for (let attempt = 0; attempt < RUN_LOOKUP_ATTEMPTS; attempt += 1) {
+      try {
+        const runId = await this.findRun(build, dispatchedAt);
+        if (runId) {
+          return runId;
+        }
+      } catch {
+        // The dispatch succeeded, so a temporary lookup failure must not turn
+        // the build into a false dispatch failure. The periodic synchronizer
+        // will retry the lookup.
+      }
+      if (attempt < RUN_LOOKUP_ATTEMPTS - 1) {
+        await this.sleep(RUN_LOOKUP_DELAY_MS);
+      }
+    }
+    return undefined;
   }
 
   async getRunStatus(runId: number): Promise<RemoteRunStatus> {
@@ -186,4 +215,8 @@ async function findFiles(
 
 function sanitize(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]/g, "_");
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

@@ -11,8 +11,8 @@ import type { PackageMetadataReader } from "./package-metadata.js";
 import { RemoteBuildWorker } from "./remote-worker.js";
 
 class FakeRemoteClient implements RemoteBuildClient {
-  async dispatch(): Promise<{ dispatchedAt: string }> {
-    return { dispatchedAt: new Date().toISOString() };
+  async dispatch(): Promise<{ dispatchedAt: string; runId: number }> {
+    return { dispatchedAt: new Date().toISOString(), runId: 42 };
   }
 
   async findRun(): Promise<number> {
@@ -40,7 +40,7 @@ class FakeRemoteClient implements RemoteBuildClient {
 }
 
 class FailingDispatchClient extends FakeRemoteClient {
-  async dispatch(): Promise<{ dispatchedAt: string }> {
+  async dispatch(): Promise<{ dispatchedAt: string; runId: number }> {
     throw new Error("GITHUB_TOKEN is required for GitHub Actions builds");
   }
 }
@@ -113,8 +113,13 @@ describe("RemoteBuildWorker", () => {
     });
 
     expect(await worker.runOnce()).toBe(true);
-    expect(database.connection.prepare("SELECT status, remote_status FROM builds WHERE id = ?").get(build.id))
-      .toEqual({ status: "running", remote_status: "dispatched" });
+    expect(database.connection.prepare(
+      "SELECT status, remote_status, remote_run_id FROM builds WHERE id = ?"
+    ).get(build.id)).toEqual({
+      status: "running",
+      remote_status: "dispatched",
+      remote_run_id: "42"
+    });
 
     expect(await worker.runOnce()).toBe(true);
     expect(database.connection.prepare(
@@ -128,6 +133,49 @@ describe("RemoteBuildWorker", () => {
     expect(database.connection.prepare(
       "SELECT package_name, version FROM build_outputs WHERE build_id = ?"
     ).all(build.id)).toEqual([{ package_name: "example", version: "2.0" }]);
+
+    database.close();
+  });
+
+  it("recovers a remote build incorrectly expired by the local worker", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "remote-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"],
+      executor: "github-actions"
+    });
+    const dispatchedAt = new Date(Date.now() - 1000).toISOString();
+    database.connection.prepare(
+      `UPDATE builds
+       SET status = 'failed', failure_message = 'Worker lease expired',
+           remote_status = 'dispatched', remote_dispatched_at = ?
+       WHERE id = ?`
+    ).run(dispatchedAt, build.id);
+
+    const worker = new RemoteBuildWorker(database.connection, config, {
+      client: new FakeRemoteClient(),
+      metadataReader: new FakeMetadataReader(),
+      workerId: "test-remote-worker"
+    });
+
+    expect(await worker.runOnce()).toBe(true);
+    expect(database.connection.prepare(
+      "SELECT status, failure_message, remote_run_id FROM builds WHERE id = ?"
+    ).get(build.id)).toEqual({
+      status: "succeeded",
+      failure_message: null,
+      remote_run_id: "42"
+    });
 
     database.close();
   });

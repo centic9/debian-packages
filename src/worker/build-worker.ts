@@ -135,14 +135,14 @@ export class BuildWorker {
     const threshold = new Date(now.getTime() - this.config.workerLeaseSeconds * 1000).toISOString();
     const staleBuilds = this.database.prepare(
       `SELECT id, attempts FROM builds
-       WHERE status = 'running' AND claimed_at < ?`
+       WHERE status = 'running' AND executor IN ('local', 'sbuild') AND claimed_at < ?`
     ).all(threshold) as Array<{ id: number; attempts: number }>;
     this.database.prepare(
       `UPDATE builds
        SET status = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END,
            claimed_by = NULL, claimed_at = NULL, updated_at = ?,
            failure_message = CASE WHEN attempts < ? THEN NULL ELSE 'Worker lease expired' END
-       WHERE status = 'running' AND claimed_at < ?`
+       WHERE status = 'running' AND executor IN ('local', 'sbuild') AND claimed_at < ?`
     ).run(this.config.maxBuildAttempts, now.toISOString(), this.config.maxBuildAttempts, threshold);
     for (const build of staleBuilds) {
       logBuildState(

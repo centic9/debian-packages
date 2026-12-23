@@ -36,6 +36,52 @@ class FakeMetadataReader implements PackageMetadataReader {
 }
 
 describe("BuildWorker", () => {
+  it("does not expire a remote build while recovering local worker leases", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "build-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm"],
+      executor: "github-actions"
+    });
+    const now = new Date("2026-12-23T12:00:00.000Z");
+    database.connection.prepare(
+      `UPDATE builds
+       SET status = 'running', claimed_at = ?, claimed_by = ?, remote_status = 'dispatched',
+           remote_dispatched_at = ?
+       WHERE id = ?`
+    ).run(
+      new Date(now.getTime() - config.workerLeaseSeconds * 1000 - 1).toISOString(),
+      "remote-worker",
+      new Date(now.getTime() - 1000).toISOString(),
+      build.id
+    );
+
+    const worker = new BuildWorker(database.connection, config, {
+      now: () => now,
+      workerId: "local-worker"
+    });
+    expect(await worker.runOnce()).toBe(false);
+    expect(database.connection.prepare(
+      "SELECT status, failure_message, remote_status FROM builds WHERE id = ?"
+    ).get(build.id)).toEqual({
+      status: "running",
+      failure_message: null,
+      remote_status: "dispatched"
+    });
+
+    database.close();
+  });
+
   it("writes executor output while a build is still running", async () => {
     const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "build-worker-"));
     const config = loadConfig({ DATA_DIR: dataDirectory });
