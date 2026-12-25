@@ -1,10 +1,10 @@
 import path from "node:path";
 
 export const DEFAULT_DISTRIBUTIONS = [
-  "bookworm",
   "trixie",
   "forky",
   "sid",
+  "bookworm",
   "noble",
   "resolute"
 ] as const;

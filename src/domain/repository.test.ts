@@ -20,6 +20,21 @@ function createRepository(): {
 }
 
 describe("DomainRepository", () => {
+  it("lists distributions in configured order", () => {
+    const { repository, close } = createRepository();
+
+    expect(repository.listDistributions().map((distribution) => distribution.code)).toEqual([
+      "trixie",
+      "forky",
+      "sid",
+      "bookworm",
+      "noble",
+      "resolute"
+    ]);
+
+    close();
+  });
+
   it("persists packages and exposes provider URLs", () => {
     const { repository, close } = createRepository();
 

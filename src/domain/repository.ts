@@ -95,9 +95,15 @@ export class DomainRepository {
   ) {}
 
   listDistributions(): Array<{ code: string; family: string; enabled: boolean }> {
-    return (this.database.prepare(
-      "SELECT code, family, enabled FROM distributions ORDER BY CASE family WHEN 'debian' THEN 1 ELSE 2 END, code"
-    ).all() as Array<{ code: string; family: string; enabled: number }>).map((row) => ({
+    const order = new Map(this.config.supportedDistributions.map((code, index) => [code, index]));
+    const rows = this.database.prepare(
+      "SELECT code, family, enabled FROM distributions"
+    ).all() as Array<{ code: string; family: string; enabled: number }>;
+    return rows.sort((left, right) => {
+      const leftIndex = order.get(left.code) ?? Number.MAX_SAFE_INTEGER;
+      const rightIndex = order.get(right.code) ?? Number.MAX_SAFE_INTEGER;
+      return leftIndex - rightIndex || left.code.localeCompare(right.code);
+    }).map((row) => ({
       ...row,
       enabled: row.enabled === 1
     }));
