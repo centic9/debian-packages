@@ -77,7 +77,7 @@ describe("RemoteBuildWorker", () => {
     expect(await worker.runOnce()).toBe(true);
 
     const log = await fs.readFile(path.join(config.logsDirectory, `build-${build.id}.log`), "utf8");
-    expect(log).toContain(`[remote-worker] Build ${build.id} dispatch failed`);
+    expect(log).toContain(`[remote-worker] Build ${build.id} (example) dispatch failed`);
     expect(log).toContain("Error: GITHUB_TOKEN is required for GitHub Actions builds");
     expect(log).toContain("at FailingDispatchClient.dispatch");
     expect(database.connection.prepare("SELECT status, failure_message FROM builds WHERE id = ?").get(build.id))

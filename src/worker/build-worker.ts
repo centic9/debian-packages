@@ -71,11 +71,12 @@ export class BuildWorker {
     } catch (error: unknown) {
       await liveLog.flush();
       const message = error instanceof Error ? error.message : "Build failed";
-      const details = formatFailure(`[build-worker] Build ${build.id} failed`, error);
+      const details = formatFailure(`[build-worker] Build ${build.id} (${build.packageName}) failed`, error);
       console.error(details);
       const existingLog = await fs.readFile(logPath, "utf8");
       await this.failBuild(
         build.id,
+        build.packageName,
         message,
         logPath,
         existingLog ? `${existingLog}\n${details}\n` : details
@@ -118,7 +119,14 @@ export class BuildWorker {
         row.id
       );
       this.database.exec("COMMIT");
-      logBuildState("build-worker", row.id, "queued", "running", `attempt ${row.attempts + 1}`);
+      logBuildState(
+        "build-worker",
+        row.id,
+        row.package_name,
+        "queued",
+        "running",
+        `attempt ${row.attempts + 1}`
+      );
       return {
         ...toBuildWorkItem(row),
         attempts: row.attempts + 1,
@@ -134,9 +142,10 @@ export class BuildWorker {
     const now = this.now();
     const threshold = new Date(now.getTime() - this.config.workerLeaseSeconds * 1000).toISOString();
     const staleBuilds = this.database.prepare(
-      `SELECT id, attempts FROM builds
-       WHERE status = 'running' AND executor IN ('local', 'sbuild') AND claimed_at < ?`
-    ).all(threshold) as Array<{ id: number; attempts: number }>;
+      `SELECT b.id, b.attempts, p.name AS package_name
+       FROM builds b JOIN packages p ON p.id = b.package_id
+       WHERE b.status = 'running' AND b.executor IN ('local', 'sbuild') AND b.claimed_at < ?`
+    ).all(threshold) as Array<{ id: number; attempts: number; package_name: string }>;
     this.database.prepare(
       `UPDATE builds
        SET status = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END,
@@ -148,6 +157,7 @@ export class BuildWorker {
       logBuildState(
         "build-worker",
         build.id,
+        build.package_name,
         "running",
         build.attempts < this.config.maxBuildAttempts ? "queued" : "failed",
         "worker lease expired"
@@ -173,12 +183,18 @@ export class BuildWorker {
       logPath,
       this.now()
     );
-    logBuildState("build-worker", build.id, "running", "succeeded");
+    logBuildState("build-worker", build.id, build.packageName, "running", "succeeded");
   }
 
-  private async failBuild(buildId: number, message: string, logPath: string, details: string): Promise<void> {
+  private async failBuild(
+    buildId: number,
+    packageName: string,
+    message: string,
+    logPath: string,
+    details: string
+  ): Promise<void> {
     await persistFailedBuild(this.database, buildId, message, logPath, this.now(), details);
-    logBuildState("build-worker", buildId, "running", "failed");
+    logBuildState("build-worker", buildId, packageName, "running", "failed");
   }
 }
 
@@ -303,12 +319,15 @@ export function formatFailure(prefix: string, error: unknown): string {
 export function logBuildState(
   worker: string,
   buildId: number,
+  packageName: string,
   previousState: string,
   nextState: string,
   details?: string
 ): void {
   const suffix = details ? ` (${details})` : "";
-  console.info(`[${worker}] Build ${buildId} state ${previousState} -> ${nextState}${suffix}`);
+  console.info(
+    `[${worker}] Build ${buildId} (${packageName}) state ${previousState} -> ${nextState}${suffix}`
+  );
 }
 
 class LiveBuildLog {
