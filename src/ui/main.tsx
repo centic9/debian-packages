@@ -78,6 +78,10 @@ export function App() {
   const [queuePage, setQueuePage] = useState(1);
   const [publicationPage, setPublicationPage] = useState(1);
   const [rebuilding, setRebuilding] = useState<string | null>(null);
+  const [editingPackage, setEditingPackage] = useState<PackageRecord | null>(null);
+  const [confirmDeletePackage, setConfirmDeletePackage] = useState<PackageRecord | null>(null);
+  const [savingPackage, setSavingPackage] = useState(false);
+  const [deletingPackage, setDeletingPackage] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -205,6 +209,52 @@ export function App() {
       setMessage(`Publication queued for ${distribution}`); await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to queue publication"); }
   };
+  const savePackage = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingPackage) {
+      return;
+    }
+    setSavingPackage(true);
+    try {
+      await request(`api/packages/${editingPackage.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editingPackage.name,
+          provider: editingPackage.provider,
+          repository: editingPackage.repository,
+          ref: editingPackage.ref,
+          enabled: editingPackage.enabled
+        })
+      });
+      setEditingPackage(null);
+      setMessage("Package updated");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update package");
+    } finally {
+      setSavingPackage(false);
+    }
+  };
+  const deletePackage = async () => {
+    if (!confirmDeletePackage) {
+      return;
+    }
+    setDeletingPackage(true);
+    try {
+      await request(`api/packages/${confirmDeletePackage.id}`, { method: "DELETE" });
+      if (expanded === confirmDeletePackage.id) {
+        setExpanded(null);
+      }
+      setConfirmDeletePackage(null);
+      setEditingPackage(null);
+      setMessage("Package deleted");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete package");
+    } finally {
+      setDeletingPackage(false);
+    }
+  };
   const remoteRunUrl = (build: BuildRecord): string | null => {
     if (build.executor !== "github-actions" || !build.remoteRunId || !settings.github_repository) {
       return null;
@@ -321,7 +371,18 @@ export function App() {
             ↻
           </button>
         </div></td>;
-      })}<td><button className="secondary" onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? "Hide history" : "Build history"}</button></td></tr>)}
+      })}<td><div className="package-actions">
+        <button className="secondary" onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? "Hide history" : "Build history"}</button>
+        <button
+          className="secondary icon-button"
+          type="button"
+          title={`Edit ${item.name}`}
+          aria-label={`Edit ${item.name}`}
+          onClick={() => setEditingPackage(item)}
+        >
+          ⚙
+        </button>
+      </div></td></tr>)}
     </tbody></table></section>
     {expanded !== null && <section><h2>Build history: {packages.find((item) => item.id === expanded)?.name}</h2><table><thead><tr><th>ID</th><th>Distribution</th><th>Status</th><th>Executor</th><th>Commit</th><th>Log</th></tr></thead><tbody>
       {builds.filter((item) => item.packageId === expanded).map((build) => <tr key={build.id}>      <td>{build.id}</td><td>{build.distribution}</td><td className={`status ${build.status}`}>{build.status}</td><td>{build.executor}</td><td>{build.resolvedCommit ?? "pending"}</td><td>{build.failureMessage && <div className="error">{build.failureMessage}</div>}<BuildLog buildId={build.id} /></td></tr>)}
@@ -365,6 +426,39 @@ export function App() {
       <label>Branch/tag/commit<input name="ref" defaultValue="main" required /></label>
       <button type="submit">Add package</button>
     </form></section>
+    {editingPackage && <div className="modal-backdrop">
+      <div className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-package-title">
+        <h2 id="edit-package-title">Edit package</h2>
+        <form onSubmit={(event) => void savePackage(event)}>
+          <div className="grid">
+            <label>Name<input value={editingPackage.name} onChange={(event) => setEditingPackage({ ...editingPackage, name: event.target.value })} required /></label>
+            <label>Provider<select value={editingPackage.provider} onChange={(event) => setEditingPackage({ ...editingPackage, provider: event.target.value })}>
+              <option value="github">github</option><option value="salsa">salsa</option><option value="codeberg">codeberg</option><option value="local">local</option>
+            </select></label>
+            <label>Repository<input value={editingPackage.repository} onChange={(event) => setEditingPackage({ ...editingPackage, repository: event.target.value })} required /></label>
+            <label>Branch/tag/commit<input value={editingPackage.ref} onChange={(event) => setEditingPackage({ ...editingPackage, ref: event.target.value })} required /></label>
+          </div>
+          <label className="checkbox-label"><input type="checkbox" checked={editingPackage.enabled} onChange={(event) => setEditingPackage({ ...editingPackage, enabled: event.target.checked })} /> Enabled</label>
+          <div className="dialog-actions">
+            <button className="danger" type="button" onClick={() => setConfirmDeletePackage(editingPackage)}>Delete</button>
+            <span className="dialog-actions-spacer" />
+            <button className="secondary" type="button" onClick={() => setEditingPackage(null)} disabled={savingPackage}>Cancel</button>
+            <button type="submit" disabled={savingPackage}>{savingPackage ? "Saving..." : "Ok"}</button>
+          </div>
+        </form>
+      </div>
+    </div>}
+    {confirmDeletePackage && <div className="modal-backdrop">
+      <div className="modal-dialog confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-package-title">
+        <h2 id="delete-package-title">Delete package?</h2>
+        <p>Are you sure you want to delete <strong>{confirmDeletePackage.name}</strong>?</p>
+        <div className="dialog-actions">
+          <span className="dialog-actions-spacer" />
+          <button className="secondary" type="button" onClick={() => setConfirmDeletePackage(null)} disabled={deletingPackage}>Cancel</button>
+          <button className="danger" type="button" onClick={() => void deletePackage()} disabled={deletingPackage}>{deletingPackage ? "Deleting..." : "Delete"}</button>
+        </div>
+      </div>
+    </div>}
   </div>;
 }
 
