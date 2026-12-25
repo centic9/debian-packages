@@ -94,7 +94,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     supportedDistributions: distributions(environment.SUPPORTED_DISTRIBUTIONS),
     remoteSyncIntervalSeconds: positiveInteger(
       environment.REMOTE_SYNC_INTERVAL_SECONDS,
-      60,
+      1,
       "REMOTE_SYNC_INTERVAL_SECONDS"
     ),
     workerLeaseSeconds: positiveInteger(environment.WORKER_LEASE_SECONDS, 1800, "WORKER_LEASE_SECONDS"),
