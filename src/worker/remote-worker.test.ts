@@ -179,4 +179,49 @@ describe("RemoteBuildWorker", () => {
 
     database.close();
   });
+
+  it("synchronizes all active remote builds in one pass", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "remote-worker-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const builds = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["bookworm", "trixie"],
+      executor: "github-actions"
+    });
+    const dispatchedAt = new Date(Date.now() - 1000).toISOString();
+    const update = database.connection.prepare(
+      `UPDATE builds
+       SET status = 'running', remote_run_id = ?, remote_dispatched_at = ?,
+           remote_status = 'dispatched', claimed_by = ?, claimed_at = ?
+       WHERE id = ?`
+    );
+    for (const build of builds) {
+      update.run(String(build.id + 100), dispatchedAt, "remote-worker", dispatchedAt, build.id);
+    }
+
+    const worker = new RemoteBuildWorker(database.connection, config, {
+      client: new FakeRemoteClient(),
+      metadataReader: new FakeMetadataReader(),
+      workerId: "test-remote-worker"
+    });
+
+    expect(await worker.runOnce()).toBe(true);
+    expect(database.connection.prepare(
+      "SELECT status FROM builds WHERE id IN (?, ?) ORDER BY id"
+    ).all(builds[0].id, builds[1].id)).toEqual([
+      { status: "succeeded" },
+      { status: "succeeded" }
+    ]);
+
+    database.close();
+  });
 });

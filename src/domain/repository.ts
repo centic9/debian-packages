@@ -77,6 +77,7 @@ export function initializeDomain(database: DatabaseSync, config: AppConfig): voi
   setSetting.run("remote_sync_interval_seconds", String(config.remoteSyncIntervalSeconds), now);
   setSetting.run("keep_workspaces", String(config.keepWorkspaces), now);
   setSetting.run("github_repository", config.githubRepository, now);
+  setSetting.run("github_workflow", config.githubWorkflow, now);
 
   const upsertDistribution = database.prepare(
     `INSERT INTO distributions (code, family, enabled, created_at, updated_at) VALUES (?, ?, 1, ?, ?)

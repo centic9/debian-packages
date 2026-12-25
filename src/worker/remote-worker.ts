@@ -50,11 +50,22 @@ export class RemoteBuildWorker {
       return true;
     }
 
-    const active = this.findActiveBuild();
-    if (!active) {
+    const activeBuilds = this.findActiveBuilds();
+    if (activeBuilds.length === 0) {
       return false;
     }
-    await this.synchronize(active);
+    for (const activeBuild of activeBuilds) {
+      try {
+        await this.synchronize(activeBuild);
+      } catch (error: unknown) {
+        // A transient GitHub API failure must not stop other active builds
+        // from being synchronized or turn a long-running build into failure.
+        console.error(formatFailure(
+          `[remote-worker] Build ${activeBuild.id} synchronization attempt failed`,
+          error
+        ));
+      }
+    }
     return true;
   }
 
@@ -164,6 +175,10 @@ export class RemoteBuildWorker {
   }
 
   private findActiveBuild(buildId?: number): RemoteBuildWorkItem | undefined {
+    return this.findActiveBuilds(buildId)[0];
+  }
+
+  private findActiveBuilds(buildId?: number): RemoteBuildWorkItem[] {
     const row = this.database.prepare(
       `SELECT b.id, b.package_id, p.name AS package_name, p.provider, p.repository, p.ref AS source_ref,
               b.distribution_code, b.architecture, b.requested_ref, b.resolved_commit, b.debcraft_ref,
@@ -172,9 +187,9 @@ export class RemoteBuildWorker {
        FROM builds b JOIN packages p ON p.id = b.package_id
        WHERE b.status = 'running' AND b.executor = 'github-actions'
          AND (? IS NULL OR b.id = ?)
-       ORDER BY b.updated_at, b.id LIMIT 1`
-    ).get(buildId ?? null, buildId ?? null) as unknown as RemoteBuildRow | undefined;
-    return row ? { ...toBuildWorkItem(row), attempts: row.attempts } : undefined;
+       ORDER BY b.updated_at, b.id`
+    ).all(buildId ?? null, buildId ?? null) as unknown as RemoteBuildRow[];
+    return row.map((item) => ({ ...toBuildWorkItem(item), attempts: item.attempts }));
   }
 
   private async synchronize(build: RemoteBuildWorkItem): Promise<void> {

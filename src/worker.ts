@@ -15,7 +15,8 @@ const remoteWorker = new RemoteBuildWorker(database.connection, config);
 const publicationWorker = new PublicationWorker(database.connection, config);
 const oneShot = process.argv.includes("--once");
 let stopping = false;
-let lastRemoteSync = 0;
+let nextRemoteSync = 0;
+let localWorkerRun: Promise<void> | undefined;
 
 const stop = (): void => {
   stopping = true;
@@ -26,27 +27,39 @@ process.once("SIGTERM", stop);
 
 try {
   do {
-    let processed = false;
-    let remoteProcessed = false;
-    let publicationProcessed = false;
-    try {
-      processed = await worker.runOnce();
-      const remoteDue = Date.now() - lastRemoteSync >= config.remoteSyncIntervalSeconds * 1000;
-      remoteProcessed = remoteDue ? await remoteWorker.runOnce() : false;
-      publicationProcessed = await publicationWorker.runOnce();
-      if (remoteDue) {
-        lastRemoteSync = Date.now();
-      }
-    } catch (error) {
-      console.error("[worker] Worker iteration failed", error);
+    if (!localWorkerRun) {
+      localWorkerRun = worker.runOnce()
+        .then(() => undefined)
+        .catch((error) => {
+          console.error("[worker] Local worker iteration failed", error);
+        })
+        .finally(() => {
+          localWorkerRun = undefined;
+        });
     }
+
+    if (Date.now() >= nextRemoteSync) {
+      try {
+        await remoteWorker.runOnce();
+      } catch (error) {
+        console.error("[worker] Remote worker iteration failed", error);
+      }
+      nextRemoteSync = Date.now() + config.remoteSyncIntervalSeconds * 1000;
+    }
+
+    try {
+      await publicationWorker.runOnce();
+    } catch (error) {
+      console.error("[worker] Publication worker iteration failed", error);
+    }
+
     if (oneShot || stopping) {
       break;
     }
-    if (!processed && !remoteProcessed && !publicationProcessed) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
+
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   } while (!stopping);
+  await localWorkerRun;
 } finally {
   database.close();
 }

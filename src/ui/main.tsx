@@ -211,8 +211,16 @@ export function App() {
     }
     return `https://github.com/${settings.github_repository}/actions/runs/${encodeURIComponent(build.remoteRunId)}`;
   };
+  const githubWorkflowUrl = (build: BuildRecord): string | null => {
+    if (build.executor !== "github-actions" || !settings.github_repository || !settings.github_workflow) {
+      return null;
+    }
+    return `https://github.com/${settings.github_repository}/actions/workflows/${encodeURIComponent(settings.github_workflow)}`;
+  };
   const failureUrl = (build: BuildRecord): string =>
     remoteRunUrl(build) ?? `api/builds/${build.id}/log`;
+  const activeBuildUrl = (build: BuildRecord): string =>
+    remoteRunUrl(build) ?? githubWorkflowUrl(build) ?? `api/builds/${build.id}/log`;
 
   return <div>
     <header><h1>Debian Package Build System</h1><p className="muted">Build history, root-cause analysis, and reprepro publication.</p></header>
@@ -295,7 +303,7 @@ export function App() {
               : latestAttempt?.status === "queued" || latestAttempt?.status === "running"
                 ? <a
                   className={`status ${latestAttempt.status}`}
-                  href={failureUrl(latestAttempt)}
+                  href={activeBuildUrl(latestAttempt)}
                   target="_blank"
                   rel="noreferrer"
                 >
