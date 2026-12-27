@@ -111,8 +111,8 @@ describe("RepreproPublisher", () => {
     expect(await worker.runOnce()).toBe(false);
 
     expect(calls).toEqual([
-      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "includedeb", "noble", toolsFilePath],
-      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "includedeb", "noble", filePath],
+      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "--priority", "optional", "includedeb", "noble", toolsFilePath],
+      ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "--component", "main", "--priority", "optional", "includedeb", "noble", filePath],
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "check"],
       ["-b", path.join(config.repositoriesDirectory, "debian", "noble"), "checkpool"]
     ]);

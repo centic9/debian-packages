@@ -126,6 +126,8 @@ export class RepreproPublisher {
             repositoryPath,
             "--component",
             "main",
+            "--priority",
+            "optional",
             "includedeb",
             distribution,
             candidate.filePath
