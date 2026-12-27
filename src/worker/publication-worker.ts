@@ -23,10 +23,21 @@ export class PublicationWorker {
       return false;
     }
 
+    console.info(
+      `[publication-worker] Starting publication ${publication.id} for repository ${publication.distribution}`
+    );
     try {
-      await this.publisher.publishExisting(publication.id, publication.distribution);
-    } catch {
+      const result = await this.publisher.publishExisting(publication.id, publication.distribution);
+      console.info(
+        `[publication-worker] Publication ${publication.id} for repository ${publication.distribution} succeeded`
+        + ` (${result.candidates.length} package(s))`
+      );
+    } catch (error: unknown) {
       // The publisher persists the failure and output for inspection.
+      const details = error instanceof Error ? error.message : String(error);
+      console.error(
+        `[publication-worker] Publication ${publication.id} for repository ${publication.distribution} failed: ${details}`
+      );
     }
     return true;
   }
