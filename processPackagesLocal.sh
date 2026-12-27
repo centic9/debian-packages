@@ -8,7 +8,7 @@
 set -eu
 
 REPO_BASEDIR=/opt/cowbuilder/aptrepo
-DEB_BASEDIR=/opt/debian-packages/data/artifacts
+DEB_BASEDIR=/opt/debian-packages/data/repositories/debian
 DEB_ARCH=amd64
 
 ERRORS=
@@ -16,7 +16,7 @@ ERRORS=
 for release in noble resolute bookworm trixie forky sid; do
   echo
   echo Publishing ${release}
-  for i in `find ${DEB_BASEDIR} -name \*.deb`; do
+  for i in `find ${DEB_BASEDIR}/${release} -name \*.deb`; do
     PKG=`basename ${i}`
     EXISTING=`find ${REPO_BASEDIR}/debian/${release}/pool/main -name ${PKG}`
     if [ -z ${EXISTING} ]; then
@@ -29,8 +29,8 @@ for release in noble resolute bookworm trixie forky sid; do
         echo "Retrying ${i} with fixed priority: $RET"
         reprepro -b ${REPO_BASEDIR}/debian/${release} --component main --priority optional includedeb ${release} ${i} || ERRORS="${ERRORS} `basename $i`"
       fi
-    else
-      echo "Package already published"
+#    else
+#      echo "Package already published"
     fi
   done
 
