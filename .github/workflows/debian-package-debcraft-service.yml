@@ -99,15 +99,23 @@ jobs:
         working-directory: repo
         run: git branch | grep pristine-tar || grep "native" debian/source/format || uscan --download-current-version
 
+      - name: Fetch repository key
+        env:
+          EXTRA_REPOSITORY_BASE_URL: ${{ secrets.EXTRA_REPOSITORY_BASE_URL }}
+        run: wget ${EXTRA_REPOSITORY_BASE_URL}/repository.gpg.key
+
       - name: Run build
         working-directory: repo
         env:
           DISTRIBUTION: ${{ inputs.distribution }}
+          EXTRA_REPOSITORY_BASE_URL: ${{ secrets.EXTRA_REPOSITORY_BASE_URL }}
         run: |
           set -o errexit -o nounset -o pipefail
           mkdir -p "$GITHUB_WORKSPACE/release"
           "$HOME/.local/bin/debcraft" build \
             --distribution "$DISTRIBUTION" \
+            --extra-repository-url ${EXTRA_REPOSITORY_BASE_URL}/debian/_distribution_ \
+            --extra-repository-key ../repository.gpg.key \
             --release-to "$GITHUB_WORKSPACE/release" \
             2>&1 | tee ../build.log
 
