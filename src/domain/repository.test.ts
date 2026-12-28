@@ -137,4 +137,24 @@ describe("DomainRepository", () => {
 
     close();
   });
+
+  it("deletes packages together with their build history", () => {
+    const { repository, connection, close } = createRepository();
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({
+      packageId: packageRecord.id,
+      distributions: ["trixie"]
+    });
+
+    repository.deletePackage(packageRecord.id);
+
+    expect(() => repository.getPackage(packageRecord.id)).toThrow("was not found");
+    expect(connection.prepare("SELECT id FROM builds WHERE id = ?").get(build.id)).toBeUndefined();
+    close();
+  });
 });

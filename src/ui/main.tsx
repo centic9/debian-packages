@@ -82,6 +82,7 @@ export function App() {
   const [confirmDeletePackage, setConfirmDeletePackage] = useState<PackageRecord | null>(null);
   const [savingPackage, setSavingPackage] = useState(false);
   const [deletingPackage, setDeletingPackage] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -239,6 +240,7 @@ export function App() {
     if (!confirmDeletePackage) {
       return;
     }
+    setDeleteError("");
     setDeletingPackage(true);
     try {
       await request(`api/packages/${confirmDeletePackage.id}`, { method: "DELETE" });
@@ -250,7 +252,7 @@ export function App() {
       setMessage("Package deleted");
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to delete package");
+      setDeleteError(cause instanceof Error ? cause.message : "Unable to delete package");
     } finally {
       setDeletingPackage(false);
     }
@@ -440,7 +442,10 @@ export function App() {
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={editingPackage.enabled} onChange={(event) => setEditingPackage({ ...editingPackage, enabled: event.target.checked })} /> Enabled</label>
           <div className="dialog-actions">
-            <button className="danger" type="button" onClick={() => setConfirmDeletePackage(editingPackage)}>Delete</button>
+            <button className="danger" type="button"             onClick={() => {
+              setDeleteError("");
+              setConfirmDeletePackage(editingPackage);
+            }}>Delete</button>
             <span className="dialog-actions-spacer" />
             <button className="secondary" type="button" onClick={() => setEditingPackage(null)} disabled={savingPackage}>Cancel</button>
             <button type="submit" disabled={savingPackage}>{savingPackage ? "Saving..." : "Ok"}</button>
@@ -452,6 +457,7 @@ export function App() {
       <div className="modal-dialog confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-package-title">
         <h2 id="delete-package-title">Delete package?</h2>
         <p>Are you sure you want to delete <strong>{confirmDeletePackage.name}</strong>?</p>
+        {deleteError && <p className="error">{deleteError}</p>}
         <div className="dialog-actions">
           <span className="dialog-actions-spacer" />
           <button className="secondary" type="button" onClick={() => setConfirmDeletePackage(null)} disabled={deletingPackage}>Cancel</button>

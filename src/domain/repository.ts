@@ -170,10 +170,6 @@ export class DomainRepository {
 
   deletePackage(id: number): void {
     this.getPackage(id);
-    const builds = this.database.prepare("SELECT 1 FROM builds WHERE package_id = ? LIMIT 1").get(id);
-    if (builds) {
-      throw new DomainError(409, "Packages with build history cannot be deleted; disable the package instead");
-    }
     this.database.prepare("DELETE FROM packages WHERE id = ?").run(id);
   }
 
