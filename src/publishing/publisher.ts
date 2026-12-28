@@ -119,7 +119,21 @@ export class RepreproPublisher {
         output.push(`Dry run: ${candidates.length} package(s) selected`);
       } else {
         const repositoryPath = await this.ensureRepository(distribution, candidates);
-        for (const candidate of candidates) {
+        const publishedNames = new Set(
+          await findFiles(repositoryPath, (filePath) => path.extname(filePath) === ".deb")
+        );
+        const unpublished = candidates.filter((candidate) => {
+          const names = [
+            path.basename(candidate.filePath),
+            `${candidate.packageName}_${candidate.version}_${candidate.architecture}.deb`,
+            `${candidate.packageName}_${candidate.version.replaceAll(":", "%3a")}_${candidate.architecture}.deb`
+          ];
+          return !names.some((name) => publishedNames.has(name));
+        });
+        if (unpublished.length !== candidates.length) {
+          output.push(`Skipped ${candidates.length - unpublished.length} already published package(s)`);
+        }
+        for (const candidate of unpublished) {
           await validateArtifactPath(candidate.filePath, this.config.artifactsDirectory);
           const result = await this.command("reprepro", [
             "-b",
@@ -226,4 +240,21 @@ async function validateArtifactPath(filePath: string, artifactsDirectory: string
   if (!stat.isFile()) {
     throw new Error(`Artifact path is not a regular file: ${filePath}`);
   }
+}
+
+async function findFiles(
+  directory: string,
+  predicate: (filePath: string) => boolean
+): Promise<string[]> {
+  const entries = await fs.readdir(directory, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await findFiles(fullPath, predicate));
+    } else if (entry.isFile() && predicate(fullPath)) {
+      files.push(path.basename(fullPath));
+    }
+  }
+  return files;
 }

@@ -161,4 +161,60 @@ describe("RepreproPublisher", () => {
 
     database.close();
   });
+
+  it("does not republish a package already present in the repository", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "publisher-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [build] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["trixie"] });
+    const artifactPath = path.join(config.artifactsDirectory, "example_1.0_amd64.deb");
+    const publishedPath = path.join(
+      config.repositoriesDirectory,
+      "debian",
+      "trixie",
+      "pool",
+      "main",
+      "e",
+      "example",
+      "example_1.0_amd64.deb"
+    );
+    await fs.mkdir(path.dirname(publishedPath), { recursive: true });
+    await fs.mkdir(config.artifactsDirectory, { recursive: true });
+    await fs.writeFile(artifactPath, "package");
+    await fs.writeFile(publishedPath, "already published");
+    database.connection.prepare("UPDATE builds SET status = 'succeeded' WHERE id = ?").run(build.id);
+    database.connection.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(build.id, "example", "1.0", "amd64", artifactPath, "sha", new Date().toISOString());
+
+    const calls: string[][] = [];
+    const publisher = new RepreproPublisher(database.connection, config, {
+      comparator: new LexicalComparator(),
+      command: async (_command, args) => {
+        calls.push(args);
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+    });
+    const publicationId = repository.createPublication("trixie");
+    const result = await publisher.publishExisting(publicationId, "trixie");
+
+    expect(result.candidates).toHaveLength(1);
+    expect(result.output).toContain("Skipped 1 already published package(s)");
+    expect(calls).toEqual([
+      ["-b", path.join(config.repositoriesDirectory, "debian", "trixie"), "check"],
+      ["-b", path.join(config.repositoriesDirectory, "debian", "trixie"), "checkpool"]
+    ]);
+
+    database.close();
+  });
 });
