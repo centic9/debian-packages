@@ -59,7 +59,11 @@ function BuildLog({ buildId }: { buildId: number }) {
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, { headers: { "content-type": "application/json" }, ...options });
+  const headers = new Headers(options?.headers);
+  if (options?.body !== undefined && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+  const response = await fetch(url, { ...options, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
     throw new Error(body.error ?? `Request failed (${response.status})`);
