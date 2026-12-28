@@ -91,7 +91,7 @@ jobs:
 
       - name: Fetch orig-tarball
         working-directory: repo
-        run: git branch | grep pristine-tar || grep "native" debian/source/format || uscan --download-current-version
+        run: git branch -a | grep pristine-tar || grep "native" debian/source/format || uscan --download-current-version
 
       - name: run build
         working-directory: repo
