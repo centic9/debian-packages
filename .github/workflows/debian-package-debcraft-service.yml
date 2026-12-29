@@ -104,6 +104,9 @@ jobs:
           EXTRA_REPOSITORY_BASE_URL: ${{ secrets.EXTRA_REPOSITORY_BASE_URL }}
         run: wget ${EXTRA_REPOSITORY_BASE_URL}/repository.gpg.key
 
+      - name: Print out system information
+        run: echo "HOME $HOME and `cd ~ && pwd`, XDG_CONFIG_HOME $XDG_CONFIG_HOME, appdata $appdata"
+
       - name: Run build
         working-directory: repo
         env:
