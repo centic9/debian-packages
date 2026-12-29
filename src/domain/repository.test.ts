@@ -52,6 +52,40 @@ describe("DomainRepository", () => {
     close();
   });
 
+  it("creates source links for each hosted provider", () => {
+    const { repository, close } = createRepository();
+    const github = repository.createPackage({
+      name: "github-example",
+      provider: "github",
+      repository: "centic9/example",
+      ref: "ppa/9.19.0+ds+_1.1.3-3"
+    });
+    const salsa = repository.createPackage({
+      name: "salsa-example",
+      provider: "salsa",
+      repository: "centic/borgbackup",
+      ref: "noble_backport"
+    });
+    const codeberg = repository.createPackage({
+      name: "codeberg-example",
+      provider: "codeberg",
+      repository: "Unit193/yt-dlp",
+      ref: "debian/2026.12.12-1"
+    });
+
+    expect(github.sourceUrl).toBe(
+      "https://github.com/centic9/example/tree/ppa/9.19.0%2Bds%2B_1.1.3-3"
+    );
+    expect(salsa.sourceUrl).toBe(
+      "https://salsa.debian.org/centic/borgbackup/-/tree/noble_backport?ref_type=heads"
+    );
+    expect(codeberg.sourceUrl).toBe(
+      "https://codeberg.org/Unit193/yt-dlp/src/tag/debian/2026.12.12-1"
+    );
+
+    close();
+  });
+
   it("creates one queued build per selected distribution", () => {
     const { repository, close } = createRepository();
     const packageRecord = repository.createPackage({

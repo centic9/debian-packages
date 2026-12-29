@@ -13,21 +13,26 @@ export interface SourceProviderAdapter {
   webUrl(repository: string, ref: string): string;
 }
 
+function encodeRef(ref: string): string {
+  return encodeURIComponent(ref).replaceAll("%2F", "/");
+}
+
 const adapters: Record<SourceProvider, SourceProviderAdapter> = {
   github: {
     provider: "github",
     cloneUrl: (repository) => `https://github.com/${repository}.git`,
-    webUrl: (repository, ref) => `https://github.com/${repository}/tree/${encodeURIComponent(ref)}`
+    webUrl: (repository, ref) => `https://github.com/${repository}/tree/${encodeRef(ref)}`
   },
   salsa: {
     provider: "salsa",
     cloneUrl: (repository) => `https://salsa.debian.org/${repository}.git`,
-    webUrl: (repository, ref) => `https://salsa.debian.org/${repository}/-/tree/${encodeURIComponent(ref)}`
+    webUrl: (repository, ref) =>
+      `https://salsa.debian.org/${repository}/-/tree/${encodeRef(ref)}?ref_type=heads`
   },
   codeberg: {
     provider: "codeberg",
     cloneUrl: (repository) => `https://codeberg.org/${repository}.git`,
-    webUrl: (repository, ref) => `https://codeberg.org/${repository}/src/branch/${encodeURIComponent(ref)}`
+    webUrl: (repository, ref) => `https://codeberg.org/${repository}/src/tag/${encodeRef(ref)}`
   },
   local: {
     provider: "local",
