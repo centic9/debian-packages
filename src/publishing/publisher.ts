@@ -151,6 +151,12 @@ export class RepreproPublisher {
         const check = await this.command("reprepro", ["-b", repositoryPath, "check"]);
         const poolCheck = await this.command("reprepro", ["-b", repositoryPath, "checkpool"]);
         output.push(check.stdout, check.stderr, poolCheck.stdout, poolCheck.stderr);
+        const cleanup = await this.cleanupReplacedArtifacts(distribution, candidates);
+        if (cleanup.artifactCount > 0 || cleanup.directoryCount > 0) {
+          output.push(
+            `Removed ${cleanup.artifactCount} replaced artifact(s) from ${cleanup.directoryCount} build director${cleanup.directoryCount === 1 ? "y" : "ies"}`
+          );
+        }
       }
       const result = {
         publicationId,
@@ -205,6 +211,64 @@ export class RepreproPublisher {
     );
     return repositoryPath;
   }
+
+  private async cleanupReplacedArtifacts(
+    distribution: string,
+    candidates: PublicationCandidate[]
+  ): Promise<{ artifactCount: number; directoryCount: number }> {
+    const replacementByPackage = new Map(
+      candidates.map((candidate) => [
+        `${candidate.packageName}:${candidate.architecture}`,
+        candidate.buildId
+      ])
+    );
+    const rows = this.database.prepare(
+      `SELECT b.id AS build_id, o.package_name, o.architecture, o.file_path
+       FROM builds b
+       JOIN build_outputs o ON o.build_id = b.id
+       WHERE b.status = 'succeeded' AND b.distribution_code = ?
+       ORDER BY b.id`
+    ).all(distribution) as unknown as ArtifactRow[];
+    const outputsByBuild = new Map<number, ArtifactRow[]>();
+    for (const row of rows) {
+      const outputs = outputsByBuild.get(row.build_id) ?? [];
+      outputs.push(row);
+      outputsByBuild.set(row.build_id, outputs);
+    }
+
+    let artifactCount = 0;
+    let directoryCount = 0;
+    for (const [buildId, outputs] of outputsByBuild) {
+      const fullyReplaced = outputs.every((output) => {
+        const replacementBuildId = replacementByPackage.get(
+          `${output.package_name}:${output.architecture}`
+        );
+        return replacementBuildId !== undefined && replacementBuildId > buildId;
+      });
+      if (!fullyReplaced) {
+        continue;
+      }
+
+      for (const output of outputs) {
+        const artifactPath = path.resolve(output.file_path);
+        const artifactsRoot = path.resolve(this.config.artifactsDirectory);
+        if (
+          artifactPath !== artifactsRoot &&
+          !artifactPath.startsWith(`${artifactsRoot}${path.sep}`)
+        ) {
+          continue;
+        }
+        await fs.rm(artifactPath, { force: true });
+        artifactCount += 1;
+      }
+      const buildDirectory = path.join(this.config.artifactsDirectory, `build-${buildId}`);
+      if (await removeEmptyDirectories(buildDirectory)) {
+        directoryCount += 1;
+      }
+    }
+    await removeEmptyDirectories(this.config.artifactsDirectory, false);
+    return { artifactCount, directoryCount };
+  }
 }
 
 interface CandidateRow {
@@ -214,6 +278,13 @@ interface CandidateRow {
   architecture: string;
   file_path: string;
   distribution_code: string;
+}
+
+interface ArtifactRow {
+  build_id: number;
+  package_name: string;
+  architecture: string;
+  file_path: string;
 }
 
 function toCandidate(row: CandidateRow): PublicationCandidate {
@@ -257,4 +328,27 @@ async function findFiles(
     }
   }
   return files;
+}
+
+async function removeEmptyDirectories(directory: string, removeSelf = true): Promise<boolean> {
+  let entries;
+  try {
+    entries = await fs.readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      await removeEmptyDirectories(path.join(directory, entry.name));
+    }
+  }
+  const remaining = await fs.readdir(directory);
+  if (remaining.length !== 0 || !removeSelf) {
+    return false;
+  }
+  await fs.rmdir(directory);
+  return true;
 }

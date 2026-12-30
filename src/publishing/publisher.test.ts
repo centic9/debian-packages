@@ -217,4 +217,46 @@ describe("RepreproPublisher", () => {
 
     database.close();
   });
+
+  it("removes artifacts fully replaced by a newer build", async () => {
+    const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "publisher-"));
+    const config = loadConfig({ DATA_DIR: dataDirectory });
+    const database = openDatabase(":memory:");
+    initializeDomain(database.connection, config);
+    const repository = new DomainRepository(database.connection, config);
+    const packageRecord = repository.createPackage({
+      name: "example",
+      provider: "github",
+      repository: "owner/example",
+      ref: "main"
+    });
+    const [oldBuild] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["trixie"] });
+    const [newBuild] = repository.createBuilds({ packageId: packageRecord.id, distributions: ["trixie"] });
+    const oldArtifact = path.join(config.artifactsDirectory, `build-${oldBuild.id}`, "example_1.0_amd64.deb");
+    const newArtifact = path.join(config.artifactsDirectory, `build-${newBuild.id}`, "example_2.0_amd64.deb");
+    await fs.mkdir(path.dirname(oldArtifact), { recursive: true });
+    await fs.mkdir(path.dirname(newArtifact), { recursive: true });
+    await fs.writeFile(oldArtifact, "old");
+    await fs.writeFile(newArtifact, "new");
+    database.connection.prepare("UPDATE builds SET status = 'succeeded' WHERE id IN (?, ?)").run(oldBuild.id, newBuild.id);
+    const insert = database.connection.prepare(
+      `INSERT INTO build_outputs
+       (build_id, package_name, version, architecture, file_path, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    insert.run(oldBuild.id, "example", "1.0", "amd64", oldArtifact, "old", new Date().toISOString());
+    insert.run(newBuild.id, "example", "2.0", "amd64", newArtifact, "new", new Date().toISOString());
+    const publisher = new RepreproPublisher(database.connection, config, {
+      comparator: new LexicalComparator(),
+      command: async () => ({ stdout: "", stderr: "", exitCode: 0 })
+    });
+
+    await publisher.publishExisting(repository.createPublication("trixie"), "trixie");
+
+    await expect(fs.stat(oldArtifact)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(path.dirname(oldArtifact))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(newArtifact)).resolves.toBeDefined();
+
+    database.close();
+  });
 });
