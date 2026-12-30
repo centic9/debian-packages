@@ -13,7 +13,7 @@ DEB_ARCH=amd64
 
 ERRORS=
 
-for release in noble resolute bookworm trixie forky sid; do
+for release in trixie forky sid bookworm noble resolute; do
   echo
   echo Publishing ${release}
   for i in `find ${DEB_BASEDIR}/${release} -name \*.deb`; do
